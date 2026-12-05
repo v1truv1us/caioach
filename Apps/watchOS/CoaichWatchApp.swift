@@ -18,11 +18,11 @@ struct WatchWorkoutView: View {
                 Text(link.status).font(.caption2)
                 if let request = link.request {
                     Button("Prepare phone set") {
-                        tracker.stop(); tracker.reps = 0; activeRequest = request
+                        tracker.reset(); activeRequest = request
                     }
                     if activeRequest == request {
                         Button("Send count to phone") {
-                            tracker.stop(); link.submit(reps: tracker.reps, for: request)
+                            tracker.stop(); link.submit(reps: tracker.reps, eventTimes: tracker.eventTimes, for: request)
                         }
                     }
                 }
@@ -34,18 +34,19 @@ struct WatchWorkoutView: View {
                 Button(tracker.running ? "Stop" : "Start motion") {
                     if tracker.running { tracker.stop() } else { tracker.start() }
                 }
-                .disabled(activeRequest.map { $0.exerciseID != "curl" } ?? false)
+                .disabled(link.request.map { activeRequest != $0 || $0.exerciseID != "curl" } ?? false)
                 Text(tracker.status).font(.caption2)
-                Button("Reset") { tracker.stop(); tracker.reps = 0 }
+                Button("Reset") { tracker.reset() }
             }
         }.onDisappear { tracker.stop() }
-        .onChange(of: link.request) { _, _ in tracker.stop(); activeRequest = nil }
+        .onChange(of: link.request) { _, _ in tracker.reset(); activeRequest = nil }
     }
 }
 final class WristTracker: ObservableObject {
     @Published var reps = 0
     @Published var running = false
     @Published var status = "Manual counting available"
+    private(set) var eventTimes: [Date] = []
     private let motion = CMMotionManager()
     private var detector = CycleDetector(high: 0.8, low: -0.2, minDuration: 0.25)
     func start() {
@@ -58,10 +59,11 @@ final class WristTracker: ObservableObject {
             if error != nil { self.stop(); self.status = "Motion interrupted"; return }
             guard let sample else { return }
             if self.detector.ingest(sample.gravity.y, at: sample.timestamp) {
-                self.reps = min(1000, self.reps + 1)
+                if self.reps < 1000 { self.reps += 1; self.eventTimes.append(Date()) }
                 WKInterfaceDevice.current().play(.click)
             }
         }
     }
+    func reset() { stop(); reps = 0; eventTimes = [] }
     func stop() { running = false; motion.stopDeviceMotionUpdates(); detector.reset() }
 }
