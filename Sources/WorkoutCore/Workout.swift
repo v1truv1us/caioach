@@ -1,0 +1,71 @@
+import Foundation
+
+public enum ExerciseKind: String, Codable, CaseIterable, Sendable { case repetitions, timed, distance }
+public struct Exercise: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let kind: ExerciseKind
+    public let modes: [TrackingMode]
+    public init(id: String, name: String, kind: ExerciseKind = .repetitions, modes: [TrackingMode] = [.manual]) {
+        self.id = id; self.name = name; self.kind = kind; self.modes = modes
+    }
+}
+public enum Catalog {
+    public static let exercises: [Exercise] = [
+        .init(id: "squat", name: "Bodyweight squat", modes: [.manual, .camera]),
+        .init(id: "pushup", name: "Push-up", modes: [.manual, .camera]),
+        .init(id: "curl", name: "Dumbbell curl", modes: [.manual, .watch]),
+        .init(id: "row", name: "Dumbbell row"),
+        .init(id: "bench", name: "Bench press"),
+        .init(id: "deadlift", name: "Deadlift"),
+        .init(id: "lunge", name: "Reverse lunge"),
+        .init(id: "leg-press", name: "Leg press"),
+        .init(id: "lat-pulldown", name: "Lat pulldown"),
+        .init(id: "plank", name: "Plank", kind: .timed, modes: [.timed]),
+        .init(id: "walk", name: "Walking", kind: .distance, modes: [.distance])
+    ]
+}
+public struct SetPrescription: Codable, Equatable, Sendable {
+    public var exerciseID: String
+    public var reps: Int
+    public var restSeconds: Int
+    public init(exerciseID: String, reps: Int, restSeconds: Int = 60) {
+        self.exerciseID = exerciseID; self.reps = reps; self.restSeconds = restSeconds
+    }
+}
+public struct CompletedSet: Codable, Identifiable, Equatable, Sendable {
+    public var id = UUID()
+    public var exerciseID: String
+    public var reps: Int
+    public var resistanceKg: Double?
+    public var completedAt: Date
+    public init(exerciseID: String, reps: Int, resistanceKg: Double? = nil, completedAt: Date = Date()) {
+        self.exerciseID = exerciseID; self.reps = reps; self.resistanceKg = resistanceKg; self.completedAt = completedAt
+    }
+}
+public struct WorkoutSession: Codable, Identifiable, Equatable, Sendable {
+    public var id = UUID()
+    public var startedAt = Date()
+    public var endedAt: Date?
+    public var sets: [CompletedSet] = []
+    public init() {}
+    @discardableResult public mutating func append(_ set: CompletedSet) -> Bool {
+        guard endedAt == nil, set.reps >= 0, !set.exerciseID.isEmpty,
+              set.resistanceKg.map({ $0.isFinite && $0 >= 0 }) ?? true,
+              !sets.contains(where: { $0.id == set.id }) else { return false }
+        sets.append(set); return true
+    }
+}
+public struct CoachPlan: Codable, Equatable, Sendable {
+    public let schemaVersion: Int
+    public let name: String
+    public let sets: [SetPrescription]
+    public init(name: String, sets: [SetPrescription]) { schemaVersion = 1; self.name = name; self.sets = sets }
+    public func validate() -> Bool {
+        schemaVersion == 1 && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !sets.isEmpty && sets.count <= 200 && sets.allSatisfy { set in
+            Catalog.exercises.contains { $0.id == set.exerciseID && $0.kind == .repetitions } &&
+            (1...1000).contains(set.reps) && (0...3600).contains(set.restSeconds)
+        }
+    }
+}
