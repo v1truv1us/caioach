@@ -1,4 +1,4 @@
-name: Swift core
+name: Swift core and native builds
 on: [push, pull_request]
 jobs:
   test:
@@ -6,3 +6,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift test
+  native:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild -project Coaich.xcodeproj -scheme Coaich -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - run: xcodebuild -project Coaich.xcodeproj -scheme CoaichWatch -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
