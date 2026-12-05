@@ -36,6 +36,10 @@ struct WatchWorkoutView: View {
                     Button("-") { tracker.reps = max(0, tracker.reps - 1) }
                     Button("+") { tracker.reps = min(1000, tracker.reps + 1) }
                 }
+                if tracker.running && !tracker.calibrated {
+                    Button("Capture extended position") { tracker.captureStart() }
+                    Button("Capture flexed position") { tracker.captureEnd() }.disabled(!tracker.hasStart)
+                }
                 Button(tracker.running ? "Stop" : "Start motion") {
                     if tracker.running { tracker.stop() } else { tracker.start() }
                 }
@@ -53,23 +57,45 @@ final class WristTracker: ObservableObject {
     @Published var running = false
     @Published var status = "Manual counting available"
     private(set) var eventTimes: [Date] = []
+    @Published private(set) var calibrated = false
+    @Published private(set) var hasStart = false
+    private var startVector: GravityVector?
+    private var latest: GravityVector?
+    private var calibration: WristCalibration?
     private let motion = CMMotionManager()
-    private var detector = CycleDetector(high: 0.8, low: -0.2, minDuration: 0.25)
+    private var detector = CycleDetector(high: 0.8, low: 0.2, minDuration: 0.25)
+    func captureStart() {
+        guard running, let latest else { status = "Wait for motion samples"; return }
+        startVector = latest; hasStart = true; calibration = nil; calibrated = false
+        detector.reset(); status = "Move to flexed position and capture it"
+    }
+    func captureEnd() {
+        guard running, let startVector, let latest else { return }
+        guard let value = WristCalibration(start: startVector, end: latest) else {
+            status = "Positions too similar; try again"; return
+        }
+        calibration = value; calibrated = true; detector.reset()
+        status = "Return to extended position, then begin reps"
+    }
     func start() {
         guard motion.isDeviceMotionAvailable else { status = "Motion unavailable"; return }
         detector.reset(); running = true
-        status = "Experimental: wrist orientation must be calibrated"
+        latest = nil; startVector = nil; calibration = nil; calibrated = false; hasStart = false
+        status = "Hold extended position and capture it"
         motion.deviceMotionUpdateInterval = 0.05
         motion.startDeviceMotionUpdates(to: .main) { [weak self] sample, error in
             guard let self, self.running else { return }
             if error != nil { self.stop(); self.status = "Motion interrupted"; return }
             guard let sample else { return }
-            if self.detector.ingest(sample.gravity.y, at: sample.timestamp) {
+            let vector = GravityVector(x: sample.gravity.x, y: sample.gravity.y, z: sample.gravity.z)
+            self.latest = vector
+            guard let calibration = self.calibration else { return }
+            if self.detector.ingest(calibration.signal(for: vector), at: sample.timestamp) {
                 if self.reps < 1000 { self.reps += 1; if self.eventTimes.count < 1000 { self.eventTimes.append(Date()) } }
                 WKInterfaceDevice.current().play(.click)
             }
         }
     }
     func reset() { stop(); reps = 0; eventTimes = [] }
-    func stop() { running = false; motion.stopDeviceMotionUpdates(); detector.reset() }
+    func stop() { running = false; motion.stopDeviceMotionUpdates(); detector.reset(); latest = nil; calibration = nil; startVector = nil; calibrated = false; hasStart = false }
 }
