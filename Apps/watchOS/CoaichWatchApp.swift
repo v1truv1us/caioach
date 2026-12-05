@@ -8,23 +8,38 @@ import WorkoutCore
 }
 struct WatchWorkoutView: View {
     @StateObject private var tracker = WristTracker()
+    @StateObject private var link = WatchLink()
+    @State private var activeRequest: WatchSetRequest?
     var body: some View {
         ScrollView {
             VStack {
                 Text("Coaich").font(.headline)
-                Text("Curl experiment").font(.caption)
+                Text(link.request?.exerciseID ?? "Curl experiment").font(.caption)
+                Text(link.status).font(.caption2)
+                if let request = link.request {
+                    Button("Prepare phone set") {
+                        tracker.stop(); tracker.reps = 0; activeRequest = request
+                    }
+                    if activeRequest == request {
+                        Button("Send count to phone") {
+                            tracker.stop(); link.submit(reps: tracker.reps, for: request)
+                        }
+                    }
+                }
                 Text("\(tracker.reps)").font(.system(size: 48, weight: .bold, design: .rounded))
                 HStack {
                     Button("-") { tracker.reps = max(0, tracker.reps - 1) }
-                    Button("+") { tracker.reps += 1 }
+                    Button("+") { tracker.reps = min(1000, tracker.reps + 1) }
                 }
                 Button(tracker.running ? "Stop" : "Start motion") {
                     if tracker.running { tracker.stop() } else { tracker.start() }
                 }
+                .disabled(activeRequest.map { $0.exerciseID != "curl" } ?? false)
                 Text(tracker.status).font(.caption2)
                 Button("Reset") { tracker.stop(); tracker.reps = 0 }
             }
         }.onDisappear { tracker.stop() }
+        .onChange(of: link.request) { _, _ in tracker.stop(); activeRequest = nil }
     }
 }
 final class WristTracker: ObservableObject {
@@ -43,7 +58,7 @@ final class WristTracker: ObservableObject {
             if error != nil { self.stop(); self.status = "Motion interrupted"; return }
             guard let sample else { return }
             if self.detector.ingest(sample.gravity.y, at: sample.timestamp) {
-                self.reps += 1
+                self.reps = min(1000, self.reps + 1)
                 WKInterfaceDevice.current().play(.click)
             }
         }
