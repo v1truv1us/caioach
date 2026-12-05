@@ -16,7 +16,7 @@ import WorkoutCore
     static func load(_ context: ModelContext) throws -> WorkoutArchive? {
         guard let record = try context.fetch(FetchDescriptor<WorkoutArchiveRecord>()).first else { return nil }
         let archive = try JSONDecoder().decode(WorkoutArchive.self, from: record.payload)
-        guard archive.schemaVersion == 1 else { throw CocoaError(.fileReadCorruptFile) }
+        guard archive.isValid() else { throw CocoaError(.fileReadCorruptFile) }
         return archive
     }
     static func save(_ archive: WorkoutArchive, context: ModelContext) throws {
