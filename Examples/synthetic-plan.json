@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "name": "Synthetic device smoke test",
+  "sets": [
+    {
+      "exerciseID": "squat",
+      "reps": 5,
+      "restSeconds": 15
+    },
+    {
+      "exerciseID": "pushup",
+      "reps": 5,
+      "restSeconds": 15
+    },
+    {
+      "exerciseID": "curl",
+      "reps": 5,
+      "restSeconds": 15
+    }
+  ]
+}
