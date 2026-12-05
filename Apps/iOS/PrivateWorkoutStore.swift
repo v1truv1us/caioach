@@ -20,6 +20,7 @@ import WorkoutCore
         return archive
     }
     static func save(_ archive: WorkoutArchive, context: ModelContext) throws {
+        guard archive.isValid() else { throw CocoaError(.fileWriteUnknown) }
         let bytes = try JSONEncoder().encode(archive)
         do {
             if let record = try context.fetch(FetchDescriptor<WorkoutArchiveRecord>()).first {
