@@ -30,6 +30,10 @@ targets:
   CoaichWatch:
     type: application
     platform: watchOS
+    info:
+      path: Apps/watchOS/Info.plist
+      properties:
+        WKBackgroundModes: [workout-processing]
     sources: [Apps/watchOS, Apps/Shared]
     dependencies:
       - package: WorkoutCore
@@ -39,6 +43,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.v1truv1us.coaich.watchkitapp
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Coaich
+        CODE_SIGN_ENTITLEMENTS: Apps/watchOS/CoaichWatch.entitlements
+        INFOPLIST_KEY_NSHealthShareUsageDescription: Authorize workout mode to support motion tracking during workouts.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Enable workout mode while Coaich tracks exercise; the phone saves the final workout.
         INFOPLIST_KEY_WKApplication: YES
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: dev.v1truv1us.coaich
         INFOPLIST_KEY_NSMotionUsageDescription: Motion is used to estimate exercise repetitions.
