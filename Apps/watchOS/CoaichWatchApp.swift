@@ -8,12 +8,17 @@ import WorkoutCore
 }
 struct WatchWorkoutView: View {
     @StateObject private var tracker = WristTracker()
+    @StateObject private var runtime = WatchWorkoutRuntime()
     @StateObject private var link = WatchLink()
     @State private var activeRequest: WatchSetRequest?
     var body: some View {
         ScrollView {
             VStack {
                 Text("Coaich").font(.headline)
+                Button(runtime.active ? "End workout mode" : "Enable workout mode") {
+                    if runtime.active { tracker.stop(); runtime.end() } else { runtime.start() }
+                }.disabled(runtime.busy)
+                Text(runtime.status).font(.caption2)
                 Text(link.request?.exerciseID ?? "Curl experiment").font(.caption)
                 Text(link.status).font(.caption2)
                 if let request = link.request {
@@ -38,7 +43,8 @@ struct WatchWorkoutView: View {
                 Text(tracker.status).font(.caption2)
                 Button("Reset") { tracker.reset() }
             }
-        }.onDisappear { tracker.stop() }
+        }.onDisappear { if !runtime.active { tracker.stop() } }
+        .onChange(of: runtime.active) { _, active in if !active { tracker.stop() } }
         .onChange(of: link.request) { _, _ in tracker.reset(); activeRequest = nil }
     }
 }
@@ -59,7 +65,7 @@ final class WristTracker: ObservableObject {
             if error != nil { self.stop(); self.status = "Motion interrupted"; return }
             guard let sample else { return }
             if self.detector.ingest(sample.gravity.y, at: sample.timestamp) {
-                if self.reps < 1000 { self.reps += 1; self.eventTimes.append(Date()) }
+                if self.reps < 1000 { self.reps += 1; if self.eventTimes.count < 1000 { self.eventTimes.append(Date()) } }
                 WKInterfaceDevice.current().play(.click)
             }
         }
