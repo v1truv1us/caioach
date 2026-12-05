@@ -59,12 +59,26 @@ public struct SetPrescription: Codable, Equatable, Sendable {
         self.exerciseID = exerciseID; self.reps = reps; self.restSeconds = restSeconds
     }
 }
+public struct LegacyDose: Codable, Equatable, Sendable {
+    public var kind: String
+    public var value: Int
+    public var perSide: Bool
+    public init(kind: String, value: Int, perSide: Bool) {
+        self.kind = kind; self.value = value; self.perSide = perSide
+    }
+}
 public struct CompletedSet: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var exerciseID: String
     public var reps: Int
     public var resistanceKg: Double?
     public var completedAt: Date
+    public var legacyDose: LegacyDose? = nil
+    public var displayDose: String {
+        guard let dose = legacyDose else { return "\(reps) reps" }
+        let unit = dose.kind == "time" ? "s" : dose.kind == "distance" ? "distance (legacy units)" : "reps"
+        return "\(dose.value) \(unit)" + (dose.perSide ? " per side" : "")
+    }
     public init(exerciseID: String, reps: Int, resistanceKg: Double? = nil, completedAt: Date = Date()) {
         self.exerciseID = exerciseID; self.reps = reps; self.resistanceKg = resistanceKg; self.completedAt = completedAt
     }
@@ -74,6 +88,7 @@ public struct WorkoutSession: Codable, Identifiable, Equatable, Sendable {
     public var startedAt = Date()
     public var endedAt: Date?
     public var sets: [CompletedSet] = []
+    public var legacyCardioMinutes: Double? = nil
     public init() {}
     @discardableResult public mutating func append(_ set: CompletedSet) -> Bool {
         guard endedAt == nil, set.reps >= 0, !set.exerciseID.isEmpty,
