@@ -55,7 +55,7 @@ public enum WorkoutGuidance {
         let priorSets = sessions
             .filter { $0.id != current.id && ($0.endedAt.map { $0 <= now } ?? false) }
             .flatMap(\.sets)
-        let previous = (priorSets + current.sets).lastMax { set in
+        let previous = (priorSets + current.sets).lastMax { set -> Date? in
             guard set.exerciseID == exercise.id, set.isValid, set.reps > 0,
                   set.durationSeconds == nil, set.distanceMeters == nil,
                   set.legacyDose == nil, set.side == nil || set.side == .both,
