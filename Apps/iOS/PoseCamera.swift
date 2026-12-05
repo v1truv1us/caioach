@@ -53,7 +53,7 @@ final class CameraController: UIViewController, AVCaptureVideoDataOutputSampleBu
         session.addOutput(output)
         DispatchQueue.main.async {
             let layer = AVCaptureVideoPreviewLayer(session: self.session)
-            layer.videoGravity = .resizeAspectFit
+            layer.videoGravity = .resizeAspect
             layer.connection?.videoOrientation = .portrait
             layer.frame = self.view.bounds
             self.view.layer.insertSublayer(layer, at: 0)
