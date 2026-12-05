@@ -14,21 +14,21 @@ public enum Catalog {
     public static let exercises: [Exercise] = [
         .init(id: "squat", name: "Bodyweight squat", modes: [.manual, .camera]),
         .init(id: "pushup", name: "Push-up", modes: [.manual, .camera]),
-        .init(id: "curl", name: "Dumbbell curl", modes: [.manual, .watch]),
+        .init(id: "curl", name: "Dumbbell curl", modes: [.manual, .camera, .watch]),
         .init(id: "row", name: "Dumbbell row"),
         .init(id: "bench", name: "Bench press"),
-        .init(id: "deadlift", name: "Deadlift"),
-        .init(id: "lunge", name: "Reverse lunge"),
+        .init(id: "deadlift", name: "Deadlift", modes: [.manual, .camera]),
+        .init(id: "lunge", name: "Reverse lunge", modes: [.manual, .camera]),
         .init(id: "leg-press", name: "Leg press"),
         .init(id: "lat-pulldown", name: "Lat pulldown"),
-        .init(id: "goblet-squat", name: "Goblet squat"),
-        .init(id: "back-squat", name: "Barbell back squat"),
-        .init(id: "front-squat", name: "Front squat"),
-        .init(id: "romanian-deadlift", name: "Romanian deadlift"),
+        .init(id: "goblet-squat", name: "Goblet squat", modes: [.manual, .camera]),
+        .init(id: "back-squat", name: "Barbell back squat", modes: [.manual, .camera]),
+        .init(id: "front-squat", name: "Front squat", modes: [.manual, .camera]),
+        .init(id: "romanian-deadlift", name: "Romanian deadlift", modes: [.manual, .camera]),
         .init(id: "hip-thrust", name: "Hip thrust"),
         .init(id: "glute-bridge", name: "Glute bridge"),
         .init(id: "step-up", name: "Step-up"),
-        .init(id: "split-squat", name: "Split squat"),
+        .init(id: "split-squat", name: "Split squat", modes: [.manual, .camera]),
         .init(id: "leg-extension", name: "Leg extension"),
         .init(id: "leg-curl", name: "Leg curl"),
         .init(id: "calf-raise", name: "Calf raise"),
@@ -40,8 +40,8 @@ public enum Catalog {
         .init(id: "cable-row", name: "Seated cable row"),
         .init(id: "pullup", name: "Pull-up"),
         .init(id: "assisted-pullup", name: "Assisted pull-up"),
-        .init(id: "hammer-curl", name: "Hammer curl"),
-        .init(id: "cable-curl", name: "Cable curl"),
+        .init(id: "hammer-curl", name: "Hammer curl", modes: [.manual, .camera]),
+        .init(id: "cable-curl", name: "Cable curl", modes: [.manual, .camera]),
         .init(id: "triceps-pushdown", name: "Triceps pushdown"),
         .init(id: "triceps-extension", name: "Overhead triceps extension"),
         .init(id: "crunch", name: "Crunch"),
@@ -67,6 +67,7 @@ public struct LegacyDose: Codable, Equatable, Sendable {
         self.kind = kind; self.value = value; self.perSide = perSide
     }
 }
+public enum SetSide: String, Codable, CaseIterable, Sendable { case both, left, right, alternating }
 public struct CompletedSet: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var exerciseID: String
@@ -74,7 +75,21 @@ public struct CompletedSet: Codable, Identifiable, Equatable, Sendable {
     public var resistanceKg: Double?
     public var completedAt: Date
     public var legacyDose: LegacyDose? = nil
+    public var durationSeconds: Double? = nil
+    public var distanceMeters: Double? = nil
+    public var side: SetSide? = nil
+    public var isValid: Bool {
+        !exerciseID.isEmpty && (0...1000).contains(reps) &&
+        (resistanceKg.map { $0.isFinite && $0 >= 0 } ?? true) &&
+        (durationSeconds.map { $0.isFinite && $0 > 0 && $0 <= 86400 } ?? true) &&
+        (distanceMeters.map { $0.isFinite && $0 > 0 && $0 <= 1_000_000 } ?? true) &&
+        !(durationSeconds != nil && distanceMeters != nil) &&
+        ((durationSeconds != nil || distanceMeters != nil) ? reps == 0 && legacyDose == nil : true) &&
+        (legacyDose.map { ["reps", "time", "distance"].contains($0.kind) && $0.value >= 0 } ?? true)
+    }
     public var displayDose: String {
+        if let seconds = durationSeconds { return String(format: "%.0f s", seconds) }
+        if let meters = distanceMeters { return String(format: "%.0f m", meters) }
         guard let dose = legacyDose else { return "\(reps) reps" }
         let unit = dose.kind == "time" ? "s" : dose.kind == "distance" ? "distance (legacy units)" : "reps"
         return "\(dose.value) \(unit)" + (dose.perSide ? " per side" : "")
@@ -91,7 +106,7 @@ public struct WorkoutSession: Codable, Identifiable, Equatable, Sendable {
     public var legacyCardioMinutes: Double? = nil
     public init() {}
     @discardableResult public mutating func append(_ set: CompletedSet) -> Bool {
-        guard endedAt == nil, set.reps >= 0, !set.exerciseID.isEmpty,
+        guard endedAt == nil, set.isValid,
               set.resistanceKg.map({ $0.isFinite && $0 >= 0 }) ?? true,
               !sets.contains(where: { $0.id == set.id }) else { return false }
         sets.append(set); return true
