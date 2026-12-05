@@ -34,10 +34,10 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
     func sessionDidBecomeInactive(_ session: WCSession) { DispatchQueue.main.async { self.activated = false; self.clear() } }
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
     #else
-    func submit(reps: Int, for request: WatchSetRequest) {
+    func submit(reps: Int, eventTimes: [Date], for request: WatchSetRequest) {
         guard activated, self.request == request, (0...1000).contains(reps) else { status = "No matching phone set"; return }
         do {
-            let value = WatchSetResult(requestID: request.id, reps: reps)
+            let value = WatchSetResult(requestID: request.id, reps: reps, eventTimes: eventTimes)
             WCSession.default.transferUserInfo(["result": try JSONEncoder().encode(value)])
             status = "Result queued for phone"
         } catch { status = error.localizedDescription }
