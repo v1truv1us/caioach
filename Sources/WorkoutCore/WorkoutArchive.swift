@@ -7,6 +7,7 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
     public private(set) var plan: CoachPlan?
     public private(set) var restUntil: Date?
     public private(set) var explicitlyStarted: Bool? = nil
+    public private(set) var healthSavedIDs: [UUID]? = nil
     public init(current: WorkoutSession = WorkoutSession()) {
         schemaVersion = 1; self.current = current; history = []; plan = nil; restUntil = nil
     }
@@ -24,7 +25,7 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
     }
     @discardableResult public mutating func record(_ set: CompletedSet, now: Date = Date()) -> Bool {
         if let plan {
-            guard current.sets.count < plan.sets.count, nextSet?.exerciseID == set.exerciseID else { return false }
+            guard current.sets.count < plan.sets.count, nextSet?.exerciseID == set.exerciseID, set.durationSeconds == nil, set.distanceMeters == nil else { return false }
         }
         let rest = nextSet?.restSeconds ?? 60
         guard current.append(set) else { return false }
@@ -40,6 +41,14 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
         if !history.contains(where: { $0.id == current.id }) { history.append(current) }
         current = WorkoutSession(); plan = nil; restUntil = nil; explicitlyStarted = nil; return true
     }
+    public var isEmptyForRestore: Bool {
+        history.isEmpty && current.sets.isEmpty && current.endedAt == nil && explicitlyStarted != true && plan == nil
+    }
+    public func wasSavedToHealth(_ id: UUID) -> Bool { healthSavedIDs?.contains(id) ?? false }
+    public mutating func markSavedToHealth(_ id: UUID) {
+        guard allSessions.contains(where: { $0.id == id && $0.endedAt != nil }), !wasSavedToHealth(id) else { return }
+        healthSavedIDs = (healthSavedIDs ?? []) + [id]
+    }
     public mutating func deleteArchived(id: UUID) { history.removeAll { $0.id == id } }
     public func isValid() -> Bool {
         guard schemaVersion == 1, Set(allSessions.map(\.id)).count == allSessions.count,
@@ -51,11 +60,7 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
             (session.endedAt.map { $0 >= session.startedAt } ?? true) &&
             (session.legacyCardioMinutes.map { $0.isFinite && $0 >= 0 } ?? true) &&
             Set(session.sets.map(\.id)).count == session.sets.count &&
-            session.sets.allSatisfy { set in
-                !set.exerciseID.isEmpty && (0...1000).contains(set.reps) &&
-                (set.legacyDose.map { ["reps", "time", "distance"].contains($0.kind) && $0.value >= 0 } ?? true) &&
-                (set.resistanceKg.map { $0.isFinite && $0 >= 0 } ?? true)
-            }
+            session.sets.allSatisfy(\.isValid)
         }
     }
     /// Merge completed sessions without replacing existing IDs or the active workout.
