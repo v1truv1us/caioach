@@ -1,30 +1,39 @@
 # Coaich
 
-Native, local-first workout companion for iPhone and Apple Watch.
+Coaich is a native, local-first workout companion for iPhone and Apple Watch. Preview the session before starting, log actual sets, and review what happened. An account or AI connection is not required.
+
+For product priorities and design tradeoffs, see the [competitive review](docs/COMPETITIVE-REVIEW.md).
+
+## Using the app
+
+1. Open **Preview workout**. Review the default **Full-body starter** or your imported plan’s movement order, rep targets, rest, and suggested loads. Switch to **Quick workout** to choose a first movement without a plan. Start only when ready.
+2. Log actual sets. Use the on-device coach’s setup and post-set cues; apply a suggested load only if it suits your warm-up. Suggestions come from your plan or comparable local sets, not guessed starting weights.
+3. Open **Review workout** to see the whole plan and recorded results. Use **Form coaching** to prepare a scoped prompt and optionally share selected local footage with a coach of your choice. Paste feedback back to save it privately.
+4. Finish the workout and review your history. Apple Health export, backup, import, and any sharing are explicit actions.
+
+The optional camera and Watch counters are experimental; manual logging remains available. There is no direct ChatGPT sign-in or model call in the verified shared code. See the [product and architecture spec](docs/PRODUCT-ARCHITECTURE.md), [privacy boundaries](docs/PRIVACY.md), and [roadmap](docs/ROADMAP.md).
 
 ## Build on a Mac
-Install Xcode and XcodeGen (brew install xcodegen). From this repository:
+
+Install Xcode and XcodeGen (`brew install xcodegen`), then run from the repository:
+
 ```sh
 swift test
 python3 -m unittest discover -s tools -p 'test_*.py'
 xcodegen generate
 open Coaich.xcodeproj
 ```
-Choose your development team for both targets, enable HealthKit for both if Xcode requests it, and run the Coaich scheme on your connected iPhone. Install the paired watch app. Allow camera, motion and HealthKit permissions only as needed. See [device acceptance](docs/DEVICE-TEST.md). CI compiles unsigned simulator builds; physical sensor and signing tests are separate.
 
-## First device-test candidate
-- Private SwiftData workout archive, current-set draft recovery, completed history, explicit start/finish, rest timers, manual repetition, time and distance logs, pounds/kg and side selection.
-- Experimental Vision camera counters for squat/lunge, push-up, curl and hinge families; manual fallback. Thresholds, camera orientation, setup rejection and movement accuracy still require real hardware calibration.
-- Experimental watch curl counting, haptics, explicit workout mode, and manual correction. Phone sends the active set; watch queues a count for user review. Experimental timestamp agreement never adds counts together. No automatic fusion or full watch-only logging yet.
-- Coach JSON plan import/approval/execution and separate training-results export. Plan schema v1 is rep-based; no automatic external AI access.
-- User-initiated iPhone HealthKit export with stable sync metadata and local receipt. Watch workout builder is discarded, not saved. Do not export a workout already recorded in another app.
-- Private backup export, full restore into an empty archive, non-overwriting completed-session merge, and confirmed deletion. No automatic cloud sync.
+In Xcode, select your development team for both native targets, choose **Coaich** and your connected iPhone, then build and run. Use the paired Watch after the iPhone build succeeds. Grant camera, motion, and HealthKit permissions only as needed. Start with the synthetic plan and [device acceptance checklist](docs/DEVICE-TEST.md). Unsigned simulator CI does not verify physical installation, pairing, HealthKit behavior or sensor accuracy.
 
 ## Migrate DCC history
-Make a consistent SQLite snapshot using DCC's existing backup procedure; do not copy a live WAL database. On your computer, run:
+
+Make a consistent SQLite snapshot using DCC’s backup procedure; do not copy a live WAL database. On your Mac, run:
+
 ```sh
 python3 tools/export_dcc.py /path/to/dcc-snapshot.db "$HOME/dcc-export.json"
 ```
-Choose a destination outside any Git worktree. Transfer the export privately to Files on the iPhone, then use Import workout history or backup in Coaich and review the count before merging. Original DCC session IDs, checked sets, load in kg, original dose values and cardio minutes are imported; the full source JSON is kept privately in the backup. Original legacy payloads are omitted from coach results. The app does not import live SQLite files, and does not rewrite DCC. The exporter is tested using synthetic data only.
 
-See [privacy](docs/PRIVACY.md) and [roadmap](docs/ROADMAP.md) for boundaries. Do not commit personal records. No production release or hardware accuracy claim.
+Choose a destination outside any Git worktree. Transfer the export privately to Files on your iPhone. In Coaich, use **Import workout history or backup** and review the count before merging. Import preserves original session IDs, checked sets, normalized mass, original dose values, and cardio minutes. Original JSON is retained privately and omitted from the standard coach-results export. The importer does not read live SQLite files or rewrite DCC.
+
+Use only synthetic data in this repo. Do not commit private workout data, recordings, exports, or credentials.
