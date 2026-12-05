@@ -1,5 +1,8 @@
 name: Swift core and native builds
 on: [push, pull_request]
+concurrency:
+  group: coaich-build-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: macos-15
