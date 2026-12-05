@@ -64,6 +64,18 @@ targets:
         TEST_TARGET_NAME: Coaich
         SWIFT_VERSION: "5.0"
 schemes:
+  Coaich:
+    build:
+      targets:
+        Coaich: all
+    run:
+      config: Debug
+  CoaichWatch:
+    build:
+      targets:
+        CoaichWatch: all
+    run:
+      config: Debug
   CoaichSmoke:
     build:
       targets:
