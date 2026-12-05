@@ -21,6 +21,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.v1truv1us.coaich
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Coaich
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         CODE_SIGN_ENTITLEMENTS: Apps/iOS/Coaich.entitlements
         INFOPLIST_KEY_NSHealthShareUsageDescription: Coaich uses HealthKit workout authorization to share your selected training sessions.
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Save completed Coaich strength workouts to Apple Health when requested.
