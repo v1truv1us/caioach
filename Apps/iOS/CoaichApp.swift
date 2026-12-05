@@ -130,7 +130,7 @@ private struct Draft: Codable, Equatable {
                 Button("Begin workout") {
                     var next = archive
                     if next.begin(), commit(next) { resetDraft(keepResistance: true) }
-                }
+                }.accessibilityIdentifier("beginWorkout")
             }
             if let plan = archive.plan {
                 Text(plan.name).font(.headline)
@@ -144,7 +144,7 @@ private struct Draft: Codable, Equatable {
             if canRecord {
                 measurementControls
                 if exercise.kind == .repetitions { sensorControls }
-                Button("Save set") { saveSet() }.font(.headline)
+                Button("Save set") { saveSet() }.font(.headline).accessibilityIdentifier("saveSet")
             }
             if let until = archive.restUntil {
                 TimelineView(.periodic(from: .now, by: 1)) { tick in
@@ -154,7 +154,7 @@ private struct Draft: Codable, Equatable {
             Button("Finish workout") {
                 var next = archive
                 if next.finish(), commit(next) { resetDraft() }
-            }.disabled(archive.current.sets.isEmpty || archive.current.endedAt != nil)
+            }.disabled(archive.current.sets.isEmpty || archive.current.endedAt != nil).accessibilityIdentifier("finishWorkout")
             Button("New workout") {
                 var next = archive
                 if next.startNew(), commit(next) { resetDraft() }
@@ -169,7 +169,13 @@ private struct Draft: Codable, Equatable {
         switch exercise.kind {
         case .repetitions:
             Text("\(reps) repetitions").font(.largeTitle.monospacedDigit())
-            Stepper("Correct repetitions", value: $reps, in: 0...1000)
+            HStack {
+                Button { reps = max(0, reps - 1) } label: { Label("Remove rep", systemImage: "minus.circle") }
+                    .accessibilityIdentifier("removeRep")
+                Spacer()
+                Button { reps = min(1000, reps + 1) } label: { Label("Add rep", systemImage: "plus.circle") }
+                    .accessibilityIdentifier("addRep")
+            }.buttonStyle(.borderless)
             Picker("Counting side", selection: $side) {
                 ForEach(SetSide.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
@@ -240,6 +246,7 @@ private struct Draft: Codable, Equatable {
 
     private var recordedSection: some View {
         Section("Recorded sets") {
+            Text("\(archive.current.sets.count) recorded sets").accessibilityIdentifier("recordedSetCount")
             ForEach(archive.current.sets) { set in SetRow(set: set, pounds: pounds) }
         }
     }
