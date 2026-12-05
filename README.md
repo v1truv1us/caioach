@@ -1,11 +1,21 @@
 # Coaich
 
-A native, local-first workout companion for iPhone and Apple Watch. Camera and wearable repetition detection, reliable workout execution, and coach-neutral workout exchange.
+Native local-first workout companion for iPhone and Apple Watch.
 
-## Development
-The initial Swift package is intended to contain platform-independent workout and tracking logic. Native sensor adapters and application targets will follow. No cloud service or AI subscription is required for workout execution.
+## Build on a Mac
+Install Xcode and XcodeGen (brew install xcodegen), then:
+```sh
+swift test
+xcodegen generate
+open Coaich.xcodeproj
+```
+Choose your development team for both targets in Signing & Capabilities. Select a connected iPhone and run the Coaich scheme. Install the companion on a paired watch. Allow camera and motion access as requested.
 
-## Principles
-User-confirmed repetitions are authoritative. Automatic detection must have manual fallback. Camera and watch observations must not double-count repetitions. HealthKit summaries are not a substitute for detailed training records. Process sensor data on-device by default; never commit personal training records or raw recordings.
+## Prototype
+iPhone: manual sets, optional resistance in kg, current session persistence, rest timer, JSON result export, validated coach plan preview, experimental side-view squat and push-up camera counter.
+Watch: experimental wrist-orientation curl counter and manual correction. Standalone prototype only; no synchronized session or HealthKit workout session yet.
 
-See `docs/ROADMAP.md` for planned implementation and verification gates.
+## Device validation
+Compare camera and watch counts against manual counts; test setup movements, occlusion, interruptions, orientation, low light and permissions. No accuracy claims. Do not use automatic form estimates for injury prevention. Current storage retains only the current session; export before starting a new one. No personal data belongs in this public repository.
+
+See docs/ROADMAP.md for planned work. DCC remains unchanged. 
