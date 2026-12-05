@@ -13,6 +13,10 @@ For product priorities and design tradeoffs, see the [competitive review](docs/C
 
 The optional camera and Watch counters are experimental; manual logging remains available. There is no direct ChatGPT sign-in or model call in the verified shared code. See the [product and architecture spec](docs/PRODUCT-ARCHITECTURE.md), [privacy boundaries](docs/PRIVACY.md), and [roadmap](docs/ROADMAP.md).
 
+## Adaptive training
+
+In **Preview workout**, set up a training profile with your goal, gear, experience, schedule, and time. Choose **Adaptive** to see a local plan before you start. After a set, you can optionally record how it felt. With enough comparable history, the next session explains why it repeats, eases, or adds a rep to the target. No model connection is required.
+
 ## Build on a Mac
 
 Install Xcode and XcodeGen (`brew install xcodegen`), then run from the repository:

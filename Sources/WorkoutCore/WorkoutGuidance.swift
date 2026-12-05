@@ -66,17 +66,21 @@ public enum WorkoutGuidance {
         if let planned = matchingPrescription?.suggestedResistanceKg,
            planned.isFinite, (0...1000).contains(planned), exercise.id != "assisted-pullup" {
             if planned == 0 {
-                return make("The plan calls for no added weight.", target: target, previous: previous, rest: rest)
+                return make(matchingPrescription?.guidanceNote ?? "The plan calls for no added weight.", target: target, previous: previous, rest: rest)
             }
-            return make("This weight comes from your plan. Start lighter if your warm-up doesn’t feel controlled.",
+            return make(matchingPrescription?.guidanceNote ?? "This weight comes from your plan. Start lighter if your warm-up doesn’t feel controlled.",
                         target: target, previous: previous, repeatLoad: planned, rest: rest)
         }
         if bodyweight.contains(exercise.id) {
-            return make("Start with bodyweight. Use the last set as a reference, not as a requirement.",
+            return make(matchingPrescription?.guidanceNote ?? "Start with bodyweight. Use the last set as a reference, not as a requirement.",
                         target: target, previous: previous, rest: rest)
         }
         if exercise.id == "assisted-pullup" {
             return make("Choose assistance that lets you control each rep. More assistance makes the movement easier.",
+                        target: target, previous: previous, rest: rest)
+        }
+        if matchingPrescription?.allowHistoricalLoad == false || previous?.trainingEffort == .tooHard {
+            return make(matchingPrescription?.guidanceNote ?? "The last set felt too hard. Choose a lighter load you can control.",
                         target: target, previous: previous, rest: rest)
         }
         guard let previous, let load = previous.resistanceKg, load > 0 else {
@@ -91,7 +95,7 @@ public enum WorkoutGuidance {
             return make("Your last set was below today’s rep target. If that set felt hard, try a lighter load.",
                         target: target, previous: previous, rest: rest)
         }
-        return make("You hit today’s rep target at this weight before. Repeat it only if the setup matches and the warm-up feels controlled.",
+        return make(matchingPrescription?.guidanceNote ?? "You hit today’s rep target at this weight before. Repeat it only if the setup matches and the warm-up feels controlled.",
                     target: target, previous: previous, repeatLoad: load, rest: rest)
     }
 

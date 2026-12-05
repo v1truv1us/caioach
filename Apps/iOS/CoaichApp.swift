@@ -37,6 +37,7 @@ private struct Draft: Codable, Equatable {
     @AppStorage("session-v1") private var legacy = Data()
     @AppStorage("draft-v1") private var draftData = Data()
     @AppStorage("resistance-pounds") private var pounds = true
+    @AppStorage("training-profile-v1") private var profileData = Data()
     @State private var archive = WorkoutArchive()
     @State private var exerciseID = "squat"
     @State private var reps = 0
@@ -64,12 +65,34 @@ private struct Draft: Codable, Equatable {
     @State private var cameraToken = UUID()
     @State private var coachingTarget: FormCoachingTarget?
     @State private var showWorkoutPreview = false
-    @State private var useStarterWorkout = true
+    @State private var workoutChoice: WorkoutChoice = .starter
+    @State private var trainingEffort: TrainingEffort?
     @State private var savedSetCue: String?
 
     private var exercise: Exercise { Catalog.exercises.first { $0.id == exerciseID } ?? Catalog.exercises[0] }
     private var started: Bool { archive.explicitlyStarted == true || !archive.current.sets.isEmpty }
-    private var preparedPlan: CoachPlan? { archive.plan ?? (useStarterWorkout ? WorkoutGuidance.starterPlan : nil) }
+    private var trainingProfile: TrainingProfile? {
+        try? JSONDecoder().decode(TrainingProfile.self, from: profileData)
+    }
+
+    private var preparedPlan: CoachPlan? {
+        if let imported = archive.plan { return imported }
+        switch workoutChoice {
+        case .starter: return WorkoutGuidance.starterPlan
+        case .quick: return nil
+        case .adaptive:
+            return trainingProfile.map { AdaptiveTraining.makePlan(profile: $0, sessions: archive.allSessions) }
+        }
+    }
+
+    private func saveTrainingProfile(_ profile: TrainingProfile?) {
+        if let profile, let encoded = try? JSONEncoder().encode(profile) {
+            profileData = encoded
+        } else {
+            profileData = Data()
+            if workoutChoice == .adaptive { workoutChoice = .starter }
+        }
+    }
     private var activeGuidance: WorkoutRecommendation {
         WorkoutGuidance.recommendation(
             for: archive.nextSet, exercise: exercise, sessions: archive.history, current: archive.current
@@ -163,8 +186,10 @@ private struct Draft: Codable, Equatable {
         .sheet(isPresented: $showWorkoutPreview) {
             WorkoutPreviewView(
                 plan: preparedPlan, sessions: archive.history, current: archive.current,
-                pounds: pounds, allowsWorkoutChoice: archive.plan == nil, useStarterWorkout: $useStarterWorkout,
-                exerciseID: $exerciseID, start: beginPreparedWorkout
+                pounds: pounds, allowsWorkoutChoice: archive.plan == nil, choice: $workoutChoice,
+                exerciseID: $exerciseID, profile: trainingProfile,
+                weeklyCompleted: AdaptiveTraining.weeklyCompleted(sessions: archive.allSessions),
+                onSaveProfile: saveTrainingProfile, start: beginPreparedWorkout
             )
         }
         .sheet(item: $coachingTarget) { target in
@@ -283,6 +308,7 @@ private struct Draft: Codable, Equatable {
     }
 
     private func beginPreparedWorkout() {
+        guard archive.plan != nil || workoutChoice != .adaptive || trainingProfile != nil else { return }
         var next = archive
         if next.plan == nil, let plan = preparedPlan, !next.apply(plan) { return }
         guard next.begin(), commit(next) else { return }
@@ -298,6 +324,7 @@ private struct Draft: Codable, Equatable {
                 TrainingPanel {
                     TrainingEyebrow(title: "WORKOUT COMPLETE")
                     Text("Workout saved").font(.title2.bold())
+                    afterWorkoutRecap
                     NavigationLink {
                         workoutReview(for: archive.current, plan: archive.plan)
                     } label: {
@@ -317,6 +344,34 @@ private struct Draft: Codable, Equatable {
             }
         }
         .disabled(!ready)
+    }
+
+    @ViewBuilder private var afterWorkoutRecap: some View {
+        if let profile = trainingProfile {
+            let completed = AdaptiveTraining.weeklyCompleted(sessions: archive.allSessions)
+            Text("\(completed) of \(profile.daysPerWeek) workouts this week")
+                .font(.headline)
+                .accessibilityIdentifier("weeklyWorkoutRecap")
+            if completed >= profile.daysPerWeek {
+                Text("Weekly goal met. Keep the next session at a pace you can recover from.")
+                    .font(.subheadline).foregroundStyle(TrainingStyle.muted)
+            } else {
+                Text("Plan your next session for a day that gives you time to recover.")
+                    .font(.subheadline).foregroundStyle(TrainingStyle.muted)
+            }
+        }
+        if let last = archive.current.sets.last(where: {
+            $0.durationSeconds == nil && $0.distanceMeters == nil && $0.plannedRepTarget != nil
+        }), let target = last.plannedRepTarget,
+           let movement = Catalog.exercises.first(where: { $0.id == last.exerciseID }),
+           let next = AdaptiveTraining.nextStep(exercise: movement, targetReps: target, sessions: archive.allSessions) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Next time: \(movement.name)").font(.headline)
+                Text("Suggested target: \(next.targetReps) reps")
+                    .accessibilityIdentifier("nextWorkoutTarget")
+                Text(next.explanation).font(.subheadline).foregroundStyle(TrainingStyle.muted)
+            }
+        }
     }
 
     private var activeSet: some View {
@@ -382,6 +437,16 @@ private struct Draft: Codable, Equatable {
                 TrainingPanel {
                     measurementControls
                     coachingLoad
+                    if exercise.kind == .repetitions {
+                        Picker("How did this set feel?", selection: $trainingEffort) {
+                            Text("Skip").tag(Optional<TrainingEffort>.none)
+                            ForEach(TrainingEffort.allCases) { effort in
+                                Text(effort.title).tag(Optional(effort))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("trainingEffort")
+                    }
                     Button {
                         saveSet()
                     } label: {
@@ -669,6 +734,7 @@ private struct Draft: Codable, Equatable {
     }
     private func resetDraft(keepResistance: Bool = false) {
         stopCamera(); watchLink.clear(); cameraEvents = []; reps = 0; measurement = ""; side = .both; timerStart = nil
+        trainingEffort = nil
         if !keepResistance { resistance = "" }
         draftData = Data()
     }
@@ -680,7 +746,12 @@ private struct Draft: Codable, Equatable {
         let kg = kind == .repetitions ? input.map { pounds ? $0 * 0.45359237 : $0 } : nil
         var set = CompletedSet(exerciseID: exerciseID, reps: kind == .repetitions ? reps : 0, resistanceKg: kg)
         switch kind {
-        case .repetitions: set.side = side
+        case .repetitions:
+            set.side = side
+            if reps > 0 {
+                set.trainingEffort = trainingEffort
+                set.plannedRepTarget = archive.nextSet?.reps
+            }
         case .timed:
             if timerStart != nil { stopTimer() }
             guard let seconds = Double(measurement), seconds > 0 else { message = "Enter a positive duration."; return }

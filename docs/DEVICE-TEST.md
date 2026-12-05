@@ -13,6 +13,12 @@ After unsigned CI builds pass, generate the Xcode project and sign both targets.
 - Apple Health: finish a new workout and explicitly export once; check correct activity type and duration, then reopen Coaich and confirm receipt. Verify repeated save behavior and check Apple Health for duplicates. Do not export already logged workouts.
 - Release gate: measure precision, recall, exact set accuracy and latency per movement and device. Record only consented diagnostic data outside Git. A successful compile is not evidence of accurate rep counting.
 
+## Adaptive coaching loop
+
+- In **Preview workout**, save a training profile. Confirm the current choice stays on the starter until selecting **Adaptive**. Compare bodyweight and dumbbell profiles and short/long sessions, and verify the weekly goal is explicit. The editor changes a future preview, not an active session or an imported plan.
+- Save two comparable planned sets with the same weight and **Had plenty left**. Finish and verify the next matching recommendation can add one rep without raising the weight. Repeat with **Too hard**, missing effort, and mismatched weights; confirm the app eases or holds rather than increasing.
+- Verify effort and planned targets survive relaunch, older backups still open, no account or connection is needed, and removing the local profile leaves recorded workouts intact.
+
 ## On-device coaching and first smoke test
 Use `Examples/synthetic-plan.json` (synthetic, not a personal prescription). Import and approve it before beginning the workout. Verify the preview lists all three sets and only the explicit **Start workout** action opens the active set. Save actual reps below and above target, confirm feedback changes, and verify the stated rest and active set progress. Check that preview and active screen convert matching suggested weights consistently when switching pounds/kg, that blank history does not produce a fabricated weight, and that **Use suggestion** never overwrites a populated entry. Export coach results and inspect the JSON. Use manual counting or simulate the motions without resistance as needed. Do not treat this as an exercise recommendation.
 

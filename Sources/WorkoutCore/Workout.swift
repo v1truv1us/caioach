@@ -57,9 +57,14 @@ public struct SetPrescription: Codable, Equatable, Sendable {
     public var restSeconds: Int
     /// Optional plan-provided load, in kilograms. Original plan JSON may omit it.
     public var suggestedResistanceKg: Double?
-    public init(exerciseID: String, reps: Int, restSeconds: Int = 60, suggestedResistanceKg: Double? = nil) {
+    public var guidanceNote: String?
+    public var allowHistoricalLoad: Bool?
+    public init(exerciseID: String, reps: Int, restSeconds: Int = 60, suggestedResistanceKg: Double? = nil,
+                guidanceNote: String? = nil, allowHistoricalLoad: Bool? = nil) {
         self.exerciseID = exerciseID; self.reps = reps; self.restSeconds = restSeconds
         self.suggestedResistanceKg = suggestedResistanceKg
+        self.guidanceNote = guidanceNote
+        self.allowHistoricalLoad = allowHistoricalLoad
     }
 }
 public struct LegacyDose: Codable, Equatable, Sendable {
@@ -81,12 +86,16 @@ public struct CompletedSet: Codable, Identifiable, Equatable, Sendable {
     public var durationSeconds: Double? = nil
     public var distanceMeters: Double? = nil
     public var side: SetSide? = nil
+    public var trainingEffort: TrainingEffort? = nil
+    public var plannedRepTarget: Int? = nil
     public var isValid: Bool {
         !exerciseID.isEmpty && (0...1000).contains(reps) &&
         (resistanceKg.map { $0.isFinite && $0 >= 0 } ?? true) &&
         (durationSeconds.map { $0.isFinite && $0 > 0 && $0 <= 86400 } ?? true) &&
         (distanceMeters.map { $0.isFinite && $0 > 0 && $0 <= 1_000_000 } ?? true) &&
         !(durationSeconds != nil && distanceMeters != nil) &&
+        (plannedRepTarget.map { (1...1000).contains($0) } ?? true) &&
+        ((trainingEffort != nil || plannedRepTarget != nil) ? (reps > 0 && durationSeconds == nil && distanceMeters == nil && legacyDose == nil) : true) &&
         ((durationSeconds != nil || distanceMeters != nil) ? reps == 0 && legacyDose == nil : true) &&
         (legacyDose.map { ["reps", "time", "distance"].contains($0.kind) && $0.value >= 0 } ?? true)
     }
@@ -126,7 +135,8 @@ public struct CoachPlan: Codable, Equatable, Sendable {
         !sets.isEmpty && sets.count <= 200 && sets.allSatisfy { set in
             Catalog.exercises.contains { $0.id == set.exerciseID && $0.kind == .repetitions } &&
             (1...1000).contains(set.reps) && (0...3600).contains(set.restSeconds) &&
-            (set.suggestedResistanceKg.map { $0.isFinite && (0...1000).contains($0) } ?? true)
+            (set.suggestedResistanceKg.map { $0.isFinite && (0...1000).contains($0) } ?? true) &&
+            (set.guidanceNote.map { $0.utf8.count <= 500 } ?? true)
         }
     }
 }

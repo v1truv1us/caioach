@@ -12,7 +12,22 @@ final class WorkoutSmokeTests: XCTestCase {
         preview.tap()
         XCTAssertTrue(app.staticTexts["workoutPreview"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["previewExerciseSequence"].label.contains("Dumbbell row"))
-        XCTAssertTrue(app.staticTexts["Target: 8 reps"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["activeExercise"].exists)
+        let profile = app.descendants(matching: .any)["editTrainingProfile"].firstMatch
+        reveal(profile, in: app)
+        profile.tap()
+        XCTAssertTrue(app.navigationBars["Training profile"].waitForExistence(timeout: 10))
+        let saveProfile = app.buttons["saveTrainingProfile"]
+        reveal(saveProfile, in: app)
+        saveProfile.tap()
+        XCTAssertTrue(app.navigationBars["Workout preview"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["workoutPreview"].label, "Full-body starter")
+        XCTAssertFalse(app.staticTexts["activeExercise"].exists)
+        let adaptive = app.buttons["chooseAdaptiveWorkout"]
+        reveal(adaptive, in: app)
+        adaptive.tap()
+        XCTAssertTrue(app.staticTexts["workoutPreview"].label.contains("Train consistently"))
+        XCTAssertTrue(app.staticTexts["previewExerciseSequence"].label.contains("Glute bridge"))
         XCTAssertFalse(app.staticTexts["activeExercise"].exists)
         let begin = app.buttons["beginWorkout"]
         XCTAssertTrue(begin.isHittable)
@@ -28,9 +43,8 @@ final class WorkoutSmokeTests: XCTestCase {
         let save = app.buttons["saveSet"]
         reveal(save, in: app)
         save.tap()
-        let coachAfterSet = app.staticTexts["savedSetCoachCue"]
-        // Label-based coach cue has a stable accessibility identifier.
-        XCTAssertTrue(coachAfterSet.exists || app.descendants(matching: .any)["savedSetCoachCue"].exists)
+        let coachAfterSet = app.descendants(matching: .any)["savedSetCoachCue"].firstMatch
+        XCTAssertTrue(coachAfterSet.exists)
         let count = app.staticTexts["recordedSetCount"]
         reveal(count, in: app)
         XCTAssertEqual(count.label, "1 recorded sets")

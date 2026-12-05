@@ -1,6 +1,6 @@
 # Coaich data boundary
 
-Workout history, plans, calibration and recordings belong in the installed application, not this public repository. SwiftData contains a versioned local archive and disables CloudKit. The current set draft is stored in local app preferences. No analytics or cloud service is configured.
+Workout history, plans, calibration and recordings belong in the installed application, not this public repository. SwiftData contains a versioned local archive and disables CloudKit. The current set draft and optional training profile are stored in local app preferences. Optional effort and the plan's rep target are kept with the logged set. Removing the profile does not remove saved workouts. The training profile is not part of a workout archive export. No analytics or cloud service is configured.
 
 The DCC exporter reads a local snapshot in read-only mode, refuses existing destinations and writes owner-only files outside Git worktrees. DCC source records are retained locally in the archive; private backup exports include them, while coach results omit the original raw record. Both exports are user initiated and may contain sensitive training history. Do not send them without explicit consent.
 

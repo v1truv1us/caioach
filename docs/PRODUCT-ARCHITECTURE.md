@@ -23,6 +23,14 @@ Example of the format (illustrative only):
 }
 ```
 
+### Adaptive plans and progression
+
+The optional training profile stores goal, equipment category, experience, days per week, and available time in private local app preferences. Saving a profile unlocks the **Adaptive** choice without selecting it or starting a workout. The app picks from a small on-device set of templates, sizes the workout to the time choice, and uses the weekly schedule for a goal counter and template rotation. In-progress and imported plans are not silently rewritten.
+
+When logging a rep-based set, the user can optionally record effort. The actual reps, actual load, optional effort, and optional planned target are distinct fields. The next adaptive plan considers only recent completed sessions for that exact movement. Two or more comparable sets at the same target and load, with the target met and all marked easy, can add one rep at the same load. A short or too-hard set can reduce the target and suppress reuse of the old weight. Missing or mixed evidence does not cause an increase. Goals bound the target range; the app never auto-increases weight.
+
+The end-of-workout recap shows weekly workouts logged against the profile and an explainable next target for a matching movement when available. It does not measure body composition, diagnose injuries, or assert sensor accuracy.
+
 ### While you train
 
 - The active screen shows your movement, current set, rep progress when a target exists, manual controls, recording options, and a separate **Review workout** view. The review preserves the whole plan order and distinguishes recorded, current, upcoming, and unrecorded sets. No plan means there is no invented upcoming order.

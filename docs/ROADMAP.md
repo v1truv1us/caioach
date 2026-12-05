@@ -13,6 +13,10 @@ Tracked in dependency order. “Implemented” means the shared code contains th
 | Apple Health | User-initiated iPhone export plus receipt; Watch maintains workout mode but does not save a second workout. | Real-device authorization, actual Apple Health duplicate checks, and correct activity details. |
 | Distribution | Prototype/device-test scope. | Device acceptance and release validation; no production release or automatic cloud sync. |
 
+## Adaptive coaching scope
+
+The first offline loop supports an optional profile, template-based sessions, optional per-set effort, conservative rep progression from recent matching sessions, and a weekly completion recap. More equipment-specific substitutions, editing a planned sequence without reimporting it, multi-week programming and lift trend views, and the user-approved model connection remain future work.
+
 ## Release gates
 
 Measure precision and recall by movement and tracking mode against labeled recordings (initial targets 95% each), exact-set accuracy (90%) and latency (500 ms after completion). These are engineering targets, not verified metrics. Confirm manual fallbacks, no double counting, no silent data loss, and no duplicate HealthKit sessions in replay and device tests. Do not present unvalidated pose estimates as exercise-safety or medical evidence.

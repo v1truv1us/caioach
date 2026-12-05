@@ -1,16 +1,26 @@
 import SwiftUI
 import WorkoutCore
 
+enum WorkoutChoice: String, Hashable {
+    case starter
+    case quick
+    case adaptive
+}
+
 struct WorkoutPreviewView: View {
     let plan: CoachPlan?
     let sessions: [WorkoutSession]
     let current: WorkoutSession
     let pounds: Bool
     let allowsWorkoutChoice: Bool
-    @Binding var useStarterWorkout: Bool
+    @Binding var choice: WorkoutChoice
     @Binding var exerciseID: String
+    let profile: TrainingProfile?
+    let weeklyCompleted: Int
+    let onSaveProfile: (TrainingProfile?) -> Void
     let start: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var firstExercise: Exercise {
         Catalog.exercises.first { $0.id == exerciseID } ?? Catalog.exercises[0]
@@ -27,12 +37,11 @@ struct WorkoutPreviewView: View {
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("workoutPreview")
                         if allowsWorkoutChoice {
-                            Picker("Workout", selection: $useStarterWorkout) {
-                                Text("Full-body starter").tag(true)
-                                Text("Quick workout").tag(false)
+                            if profile != nil || typeSize.isAccessibilitySize {
+                                workoutPicker.pickerStyle(.menu)
+                            } else {
+                                workoutPicker.pickerStyle(.segmented)
                             }
-                            .pickerStyle(.segmented)
-                            .accessibilityIdentifier("workoutKind")
                         }
                         if let plan {
                             let movements = Set(plan.sets.map(\.exerciseID)).count
@@ -59,6 +68,8 @@ struct WorkoutPreviewView: View {
                                 .foregroundStyle(TrainingStyle.muted)
                         }
                     }
+
+                    profilePanel
 
                     if let plan {
                         ForEach(Array(plan.sets.enumerated()), id: \.offset) { index, set in
@@ -95,6 +106,45 @@ struct WorkoutPreviewView: View {
         }
         .preferredColorScheme(.dark)
         .tint(TrainingStyle.mint)
+    }
+
+    private var workoutPicker: some View {
+        Picker("Workout", selection: $choice) {
+            Text("Full-body starter").tag(WorkoutChoice.starter)
+            Text("Quick workout").tag(WorkoutChoice.quick)
+            if profile != nil { Text("Adaptive").tag(WorkoutChoice.adaptive) }
+        }
+        .accessibilityIdentifier("workoutKind")
+    }
+
+    private var profilePanel: some View {
+        TrainingPanel {
+            NavigationLink {
+                TrainingProfileEditor(profile: profile, save: onSaveProfile)
+            } label: {
+                Label(profile == nil ? "Set up training profile" : "Edit training profile",
+                      systemImage: "slider.horizontal.3")
+            }
+            .accessibilityIdentifier("editTrainingProfile")
+            if let profile {
+                Text("\(profile.goal.title) · \(profile.equipment.title) · \(profile.minutesPerSession) min")
+                    .font(.subheadline).foregroundStyle(TrainingStyle.muted)
+                Text("\(weeklyCompleted) of \(profile.daysPerWeek) workouts logged this week")
+                    .font(.caption).foregroundStyle(TrainingStyle.muted)
+                if allowsWorkoutChoice && choice != .adaptive {
+                    Button("Preview adaptive workout") { choice = .adaptive }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("chooseAdaptiveWorkout")
+                }
+                if choice == .adaptive && allowsWorkoutChoice {
+                    Text("This plan uses your profile and completed sets. Review every set before starting; you can switch workouts at any time before Start.")
+                        .font(.caption).foregroundStyle(TrainingStyle.muted)
+                }
+            } else {
+                Text("Optional. Save your preferences on this device to unlock a matching workout.")
+                    .font(.caption).foregroundStyle(TrainingStyle.muted)
+            }
+        }
     }
 
     private func sequence(for plan: CoachPlan) -> String {
