@@ -1,7 +1,7 @@
 import Foundation
 
 public enum PoseJointFamily: String, Codable, Sendable { case knee, hip, elbow }
-public enum PosePosture: Sendable { case any, upright, horizontal }
+public enum PosePosture: Equatable, Sendable { case any, upright, horizontal }
 public struct PoseProfile: Sendable {
     public let family: PoseJointFamily
     public let high: Double
