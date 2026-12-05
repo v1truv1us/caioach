@@ -1,4 +1,4 @@
-# CAIoach
+# Coaich
 
 A native, local-first workout companion for iPhone and Apple Watch. Camera and wearable repetition detection, reliable workout execution, and coach-neutral workout exchange.
 
