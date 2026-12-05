@@ -6,8 +6,13 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
     public private(set) var history: [WorkoutSession]
     public private(set) var plan: CoachPlan?
     public private(set) var restUntil: Date?
+    public private(set) var explicitlyStarted: Bool? = nil
     public init(current: WorkoutSession = WorkoutSession()) {
         schemaVersion = 1; self.current = current; history = []; plan = nil; restUntil = nil
+    }
+    public mutating func begin(now: Date = Date()) -> Bool {
+        guard current.endedAt == nil, current.sets.isEmpty, explicitlyStarted != true else { return false }
+        current.startedAt = now; explicitlyStarted = true; return true
     }
     public var nextSet: SetPrescription? {
         guard let plan, current.sets.count < plan.sets.count else { return nil }
@@ -33,7 +38,7 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
     @discardableResult public mutating func startNew() -> Bool {
         guard current.endedAt != nil else { return false }
         if !history.contains(where: { $0.id == current.id }) { history.append(current) }
-        current = WorkoutSession(); plan = nil; restUntil = nil; return true
+        current = WorkoutSession(); plan = nil; restUntil = nil; explicitlyStarted = nil; return true
     }
     public mutating func deleteArchived(id: UUID) { history.removeAll { $0.id == id } }
     public func isValid() -> Bool {
@@ -44,9 +49,11 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
         else { return false }
         return allSessions.allSatisfy { session in
             (session.endedAt.map { $0 >= session.startedAt } ?? true) &&
+            (session.legacyCardioMinutes.map { $0.isFinite && $0 >= 0 } ?? true) &&
             Set(session.sets.map(\.id)).count == session.sets.count &&
             session.sets.allSatisfy { set in
                 !set.exerciseID.isEmpty && (0...1000).contains(set.reps) &&
+                (set.legacyDose.map { ["reps", "time", "distance"].contains($0.kind) && $0.value >= 0 } ?? true) &&
                 (set.resistanceKg.map { $0.isFinite && $0 >= 0 } ?? true)
             }
         }
@@ -56,7 +63,7 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
         var ids = Set(allSessions.map(\.id))
         var count = 0
         for session in sessions {
-            guard session.endedAt != nil, !session.sets.isEmpty,
+            guard session.endedAt != nil, (!session.sets.isEmpty || session.legacyCardioMinutes != nil),
                   WorkoutArchive(current: session).isValid(), ids.insert(session.id).inserted else { continue }
             history.append(session); count += 1
         }
