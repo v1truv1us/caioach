@@ -7,3 +7,12 @@ xcuserdata/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+*.xcodeproj/
+__pycache__/
+coaich-archive*.json
+coaich-coach-results*.json
+*dcc-export*.json
+*.db
+*.db-wal
+*.db-shm
