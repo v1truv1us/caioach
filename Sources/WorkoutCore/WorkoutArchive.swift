@@ -36,5 +36,32 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
         current = WorkoutSession(); plan = nil; restUntil = nil; return true
     }
     public mutating func deleteArchived(id: UUID) { history.removeAll { $0.id == id } }
+    public func isValid() -> Bool {
+        guard schemaVersion == 1, Set(allSessions.map(\.id)).count == allSessions.count,
+              history.allSatisfy({ $0.endedAt != nil }),
+              plan.map({ $0.validate() && current.sets.count <= $0.sets.count &&
+                  zip(current.sets, $0.sets).allSatisfy { $0.0.exerciseID == $0.1.exerciseID } }) ?? true
+        else { return false }
+        return allSessions.allSatisfy { session in
+            (session.endedAt.map { $0 >= session.startedAt } ?? true) &&
+            Set(session.sets.map(\.id)).count == session.sets.count &&
+            session.sets.allSatisfy { set in
+                !set.exerciseID.isEmpty && (0...1000).contains(set.reps) &&
+                (set.resistanceKg.map { $0.isFinite && $0 >= 0 } ?? true)
+            }
+        }
+    }
+    /// Merge completed sessions without replacing existing IDs or the active workout.
+    @discardableResult public mutating func mergeCompleted(_ sessions: [WorkoutSession]) -> Int {
+        var ids = Set(allSessions.map(\.id))
+        var count = 0
+        for session in sessions {
+            guard session.endedAt != nil, !session.sets.isEmpty,
+                  WorkoutArchive(current: session).isValid(), ids.insert(session.id).inserted else { continue }
+            history.append(session); count += 1
+        }
+        history.sort { $0.startedAt < $1.startedAt }
+        return count
+    }
     public var allSessions: [WorkoutSession] { history + [current] }
 }
