@@ -55,8 +55,11 @@ public struct SetPrescription: Codable, Equatable, Sendable {
     public var exerciseID: String
     public var reps: Int
     public var restSeconds: Int
-    public init(exerciseID: String, reps: Int, restSeconds: Int = 60) {
+    /// Optional plan-provided load, in kilograms. Original plan JSON may omit it.
+    public var suggestedResistanceKg: Double?
+    public init(exerciseID: String, reps: Int, restSeconds: Int = 60, suggestedResistanceKg: Double? = nil) {
         self.exerciseID = exerciseID; self.reps = reps; self.restSeconds = restSeconds
+        self.suggestedResistanceKg = suggestedResistanceKg
     }
 }
 public struct LegacyDose: Codable, Equatable, Sendable {
@@ -122,7 +125,8 @@ public struct CoachPlan: Codable, Equatable, Sendable {
         schemaVersion == 1 && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !sets.isEmpty && sets.count <= 200 && sets.allSatisfy { set in
             Catalog.exercises.contains { $0.id == set.exerciseID && $0.kind == .repetitions } &&
-            (1...1000).contains(set.reps) && (0...3600).contains(set.restSeconds)
+            (1...1000).contains(set.reps) && (0...3600).contains(set.restSeconds) &&
+            (set.suggestedResistanceKg.map { $0.isFinite && (0...1000).contains($0) } ?? true)
         }
     }
 }

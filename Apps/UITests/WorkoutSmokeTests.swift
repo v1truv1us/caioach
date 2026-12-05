@@ -5,20 +5,32 @@ final class WorkoutSmokeTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        let begin = app.buttons["beginWorkout"]
-        XCTAssertTrue(begin.waitForExistence(timeout: 30))
+        let preview = app.buttons["previewWorkout"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["trainingDashboard"].exists)
         capture("01 Training dashboard", in: app)
+        preview.tap()
+        XCTAssertTrue(app.staticTexts["workoutPreview"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["previewExerciseSequence"].label.contains("Dumbbell row"))
+        XCTAssertTrue(app.staticTexts["Target: 8 reps"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["activeExercise"].exists)
+        let begin = app.buttons["beginWorkout"]
+        XCTAssertTrue(begin.isHittable)
+        capture("02 Workout preview", in: app)
         begin.tap()
         XCTAssertTrue(app.staticTexts["activeExercise"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["activeCoachCue"].firstMatch.exists)
         let add = app.buttons["addRep"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        reveal(add, in: app)
         add.tap()
         add.tap()
-        capture("02 Active set", in: app)
+        capture("03 Active set", in: app)
         let save = app.buttons["saveSet"]
         reveal(save, in: app)
         save.tap()
+        let coachAfterSet = app.staticTexts["savedSetCoachCue"]
+        // Label-based coach cue has a stable accessibility identifier.
+        XCTAssertTrue(coachAfterSet.exists || app.descendants(matching: .any)["savedSetCoachCue"].exists)
         let count = app.staticTexts["recordedSetCount"]
         reveal(count, in: app)
         XCTAssertEqual(count.label, "1 recorded sets")
@@ -34,10 +46,10 @@ final class WorkoutSmokeTests: XCTestCase {
         review.tap()
         let coach = app.buttons["coachWorkoutFromReview"]
         XCTAssertTrue(coach.waitForExistence(timeout: 10))
-        capture("03 Workout review", in: app)
+        capture("04 Workout review", in: app)
         coach.tap()
         XCTAssertTrue(app.buttons["copyCoachingPrompt"].waitForExistence(timeout: 10))
-        capture("04 Form coaching", in: app)
+        capture("05 Form coaching", in: app)
         // No Apple Health writes or device permission requests in this test.
     }
     private func capture(_ name: String, in app: XCUIApplication) {

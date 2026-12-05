@@ -63,9 +63,18 @@ private struct Draft: Codable, Equatable {
     @State private var camera = false
     @State private var cameraToken = UUID()
     @State private var coachingTarget: FormCoachingTarget?
+    @State private var showWorkoutPreview = false
+    @State private var useStarterWorkout = true
+    @State private var savedSetCue: String?
 
     private var exercise: Exercise { Catalog.exercises.first { $0.id == exerciseID } ?? Catalog.exercises[0] }
     private var started: Bool { archive.explicitlyStarted == true || !archive.current.sets.isEmpty }
+    private var preparedPlan: CoachPlan? { archive.plan ?? (useStarterWorkout ? WorkoutGuidance.starterPlan : nil) }
+    private var activeGuidance: WorkoutRecommendation {
+        WorkoutGuidance.recommendation(
+            for: archive.nextSet, exercise: exercise, sessions: archive.history, current: archive.current
+        )
+    }
     private var canRecord: Bool {
         ready && started && archive.current.endedAt == nil && (archive.plan == nil || archive.nextSet != nil)
     }
@@ -151,6 +160,13 @@ private struct Draft: Codable, Equatable {
             if case .failure(let failure) = result { message = failure.localizedDescription }
         }
         .fileImporter(isPresented: $showImport, allowedContentTypes: [.json], onCompletion: readImport)
+        .sheet(isPresented: $showWorkoutPreview) {
+            WorkoutPreviewView(
+                plan: preparedPlan, sessions: archive.history, current: archive.current,
+                pounds: pounds, allowsWorkoutChoice: archive.plan == nil, useStarterWorkout: $useStarterWorkout,
+                exerciseID: $exerciseID, start: beginPreparedWorkout
+            )
+        }
         .sheet(item: $coachingTarget) { target in
             let sessionID = target.session.id
             let setID = target.set?.id
@@ -207,9 +223,9 @@ private struct Draft: Codable, Equatable {
 
             TrainingPanel {
                 TrainingEyebrow(title: "TODAY’S WORKOUT")
-                Text(archive.plan?.name ?? "Quick workout")
+                Text(preparedPlan?.name ?? "Quick workout")
                     .font(.title2.bold())
-                if let plan = archive.plan {
+                if let plan = preparedPlan {
                     let exercises = Set(plan.sets.map(\.exerciseID)).count
                     Text("\(exercises) exercises · \(plan.sets.count) sets")
                         .foregroundStyle(TrainingStyle.muted)
@@ -228,14 +244,13 @@ private struct Draft: Codable, Equatable {
                     }
                 }
                 Button {
-                    var next = archive
-                    if next.begin(), commit(next) { resetDraft(keepResistance: true) }
+                    showWorkoutPreview = true
                 } label: {
-                    Label("Start workout", systemImage: "play.fill")
+                    Label("Preview workout", systemImage: "list.bullet.rectangle")
                 }
                 .buttonStyle(TrainingPrimaryStyle())
                 .disabled(!ready)
-                .accessibilityIdentifier("beginWorkout")
+                .accessibilityIdentifier("previewWorkout")
             }
 
             ViewThatFits(in: .horizontal) {
@@ -267,6 +282,16 @@ private struct Draft: Codable, Equatable {
         }
     }
 
+    private func beginPreparedWorkout() {
+        var next = archive
+        if next.plan == nil, let plan = preparedPlan, !next.apply(plan) { return }
+        guard next.begin(), commit(next) else { return }
+        selectNext()
+        resetDraft()
+        savedSetCue = nil
+        showWorkoutPreview = false
+    }
+
     private var workoutSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             if archive.current.endedAt != nil {
@@ -282,7 +307,7 @@ private struct Draft: Codable, Equatable {
                     if archive.explicitlyStarted == true { healthControls }
                     Button("New workout") {
                         var next = archive
-                        if next.startNew(), commit(next) { resetDraft() }
+                        if next.startNew(), commit(next) { resetDraft(); savedSetCue = nil }
                     }
                     .buttonStyle(TrainingPrimaryStyle())
                     .disabled(healthWriter.busy)
@@ -319,8 +344,13 @@ private struct Draft: Codable, Equatable {
                     )
                 }
                 if canRecord && exercise.kind == .repetitions {
-                    TrainingRepCount(reps: reps, target: archive.nextSet?.reps)
+                    TrainingRepCount(reps: reps, target: activeGuidance.targetReps)
                     cameraControls
+                }
+                if canRecord {
+                    Label(activeGuidance.cue, systemImage: "lightbulb")
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("activeCoachCue")
                 }
                 if archive.plan == nil {
                     Picker("Exercise", selection: $exerciseID) {
@@ -328,6 +358,13 @@ private struct Draft: Codable, Equatable {
                     }
                     .pickerStyle(.menu)
                     .disabled(camera || timerStart != nil)
+                }
+            }
+            if let savedSetCue {
+                TrainingPanel {
+                    Label(savedSetCue, systemImage: "checkmark.circle")
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("savedSetCoachCue")
                 }
             }
             if let until = archive.restUntil {
@@ -344,6 +381,7 @@ private struct Draft: Codable, Equatable {
             if canRecord {
                 TrainingPanel {
                     measurementControls
+                    coachingLoad
                     Button {
                         saveSet()
                     } label: {
@@ -359,6 +397,9 @@ private struct Draft: Codable, Equatable {
                     }
                 }
             }
+            if canRecord {
+                inWorkoutCoach
+            }
             formCoachingButton
             Button("Finish workout") {
                 var next = archive
@@ -368,6 +409,47 @@ private struct Draft: Codable, Equatable {
             .disabled(archive.current.sets.isEmpty)
             .accessibilityIdentifier("finishWorkout")
         }
+    }
+
+    @ViewBuilder private var coachingLoad: some View {
+        if canRecord && exercise.kind == .repetitions {
+            let guidance = activeGuidance
+            if let kg = guidance.resistanceKg {
+                Text("Suggested load: \(WorkoutGuidanceDisplay.load(kg, pounds: pounds))")
+                    .font(.subheadline.weight(.semibold))
+                if resistance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button("Use suggestion") {
+                        resistance = WorkoutGuidanceDisplay.input(kg, pounds: pounds)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("useLoadSuggestion")
+                }
+            } else {
+                Text("No load suggestion").font(.subheadline)
+            }
+        }
+    }
+
+    private var inWorkoutCoach: some View {
+        let guidance = activeGuidance
+        return TrainingPanel {
+            TrainingEyebrow(title: "ON-DEVICE COACH")
+            if canRecord {
+                Text(guidance.explanation).font(.caption).foregroundStyle(TrainingStyle.muted)
+                if let previousReps = guidance.lastReps {
+                    let previousLoad = guidance.lastResistanceKg.map {
+                        " · " + WorkoutGuidanceDisplay.load($0, pounds: pounds)
+                    } ?? ""
+                    Text("Recent matching set: \(previousReps) reps\(previousLoad)")
+                        .font(.caption)
+                        .foregroundStyle(TrainingStyle.muted)
+                }
+            }
+            Text("Uses local logs, not a live form assessment.")
+                .font(.caption)
+                .foregroundStyle(TrainingStyle.muted)
+        }
+        .accessibilityIdentifier("onDeviceCoach")
     }
 
     private var formCoachingButton: some View {
@@ -607,10 +689,12 @@ private struct Draft: Codable, Equatable {
             guard let meters = Double(measurement), meters > 0 else { message = "Enter a positive distance."; return }
             set.distanceMeters = meters
         }
+        let targetBeforeSave = activeGuidance.targetReps
         var next = archive
         guard next.record(set) else { message = "Invalid set or plan mismatch."; return }
         if commit(next) {
             let previous = exerciseID
+            savedSetCue = WorkoutGuidance.afterSet(set, targetReps: targetBeforeSave, hasNextSet: next.plan == nil || next.nextSet != nil)
             selectNext(); resetDraft(keepResistance: previous == exerciseID)
         }
     }
