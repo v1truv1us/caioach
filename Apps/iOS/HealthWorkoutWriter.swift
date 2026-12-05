@@ -13,7 +13,7 @@ import WorkoutCore
         busy = true; defer { busy = false }
         do {
             try await store.requestAuthorization(toShare: [HKObjectType.workoutType()], read: [])
-            guard store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else { status = "Workout sharing not authorized"; return }
+            guard store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized else { status = "Workout sharing not authorized"; return false }
             let types = Set(session.sets.map { set in Catalog.exercises.first(where: { $0.id == set.exerciseID })?.kind })
             let activity: HKWorkoutActivityType = types == [.distance] ? .walking : types == [.repetitions] ? .traditionalStrengthTraining : .mixedCardio
             let workout = HKWorkout(activityType: activity, start: session.startedAt,
