@@ -58,6 +58,8 @@ private struct Draft: Codable, Equatable {
     @State private var showDelete = false
     @State private var eraseAll = false
     @State private var showRestore = false
+    @State private var cameraEvents: [Date] = []
+    @State private var exportCoachResults = false
     @State private var camera = false
     @State private var cameraToken = UUID()
 
@@ -86,7 +88,7 @@ private struct Draft: Codable, Equatable {
             if canRecord { draftData = (try? JSONEncoder().encode(value)) ?? draftData }
             else { draftData = Data() }
         }
-        .onChange(of: exerciseID) { _, _ in watchLink.clear() }
+        .onChange(of: exerciseID) { _, _ in watchLink.clear(); cameraEvents = [] }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { stopCamera() }
         }
@@ -110,10 +112,16 @@ private struct Draft: Codable, Equatable {
                 }
             }
         }
-        .fileExporter(isPresented: $showExport, document: JSONDocument(data: (try? JSONEncoder().encode(archive)) ?? Data()), contentType: .json, defaultFilename: "coaich-archive") { result in
+        .fileExporter(isPresented: $showExport, document: JSONDocument(data: exportData), contentType: .json, defaultFilename: exportCoachResults ? "coaich-coach-results" : "coaich-archive") { result in
             if case .failure(let failure) = result { message = failure.localizedDescription }
         }
         .fileImporter(isPresented: $showImport, allowedContentTypes: [.json], onCompletion: readImport)
+    }
+
+    private var exportData: Data {
+        let encoder = JSONEncoder()
+        if exportCoachResults { return (try? encoder.encode(CoachResults(sessions: archive.allSessions))) ?? Data() }
+        return (try? encoder.encode(archive)) ?? Data()
     }
 
     private var workoutSection: some View {
@@ -192,7 +200,7 @@ private struct Draft: Codable, Equatable {
                 let token = cameraToken
                 PoseCamera(exerciseID: exerciseID) {
                     guard camera, cameraToken == token else { return }
-                    reps = min(1000, reps + 1)
+                    if reps < 1000 { reps += 1; if cameraEvents.count < 1000 { cameraEvents.append(Date()) } }
                 }.id(token).frame(height: 260)
             }
         }
@@ -200,6 +208,10 @@ private struct Draft: Codable, Equatable {
         Text(watchLink.status).font(.caption)
         if let result = watchLink.result, watchLink.request?.exerciseID == exerciseID {
             Text("Phone: \(reps) · Watch: \(result.reps). Compare, never add.").font(.caption)
+            if let times = result.eventTimes, !times.isEmpty, !cameraEvents.isEmpty {
+                let agreement = SensorAgreement.compare(primary: cameraEvents, secondary: times)
+                Text("Experimental timing agreement: \(agreement.matched) of \(agreement.primary) camera events").font(.caption)
+            }
             Button("Use watch count: \(result.reps)") {
                 if let count = watchLink.accept() { stopCamera(); reps = count }
             }
@@ -268,8 +280,9 @@ private struct Draft: Codable, Equatable {
 
     private var coachingSection: some View {
         Section("Coach exchange") {
-            Button("Export private workout archive") { showExport = true }.disabled(!ready)
-            Text("Exports contain training history. Share only with a coach you trust.").font(.caption)
+            Button("Export private backup") { exportCoachResults = false; showExport = true }.disabled(!ready)
+            Button("Export training results for coach") { exportCoachResults = true; showExport = true }.disabled(!ready)
+            Text("Coach export omits original legacy records; backups include them. Share only with someone you trust.").font(.caption)
             Button("Preview coach plan") { importHistory = false; showImport = true }.disabled(!ready)
             if let plan = importedPlan {
                 Text(plan.name).bold()
@@ -300,7 +313,7 @@ private struct Draft: Codable, Equatable {
                     pendingBackup = backup; pendingHistory = backup.allSessions.filter { $0.endedAt != nil }
                 } else {
                     pendingBackup = nil; pendingHistory = try LegacyImport.decode(bytes)
-                    message = "Legacy import includes checked sets and cardio minutes. Keep the original DCC backup for other fields."
+                    message = "Legacy import maps checked sets and cardio minutes and preserves the original session JSON in your private backup."
                     return
                 }
             } else {
@@ -345,7 +358,7 @@ private struct Draft: Codable, Equatable {
         timerStart = nil
     }
     private func resetDraft(keepResistance: Bool = false) {
-        stopCamera(); watchLink.clear(); reps = 0; measurement = ""; side = .both; timerStart = nil
+        stopCamera(); watchLink.clear(); cameraEvents = []; reps = 0; measurement = ""; side = .both; timerStart = nil
         if !keepResistance { resistance = "" }
         draftData = Data()
     }
