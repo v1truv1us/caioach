@@ -20,7 +20,7 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
         return plan.sets[current.sets.count]
     }
     public mutating func apply(_ plan: CoachPlan) -> Bool {
-        guard plan.validate(), current.sets.isEmpty, current.endedAt == nil else { return false }
+        guard plan.validate(), current.sets.isEmpty, current.endedAt == nil, explicitlyStarted != true else { return false }
         self.plan = plan; return true
     }
     @discardableResult public mutating func record(_ set: CompletedSet, now: Date = Date()) -> Bool {
@@ -68,7 +68,7 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
         var ids = Set(allSessions.map(\.id))
         var count = 0
         for session in sessions {
-            guard session.endedAt != nil, (!session.sets.isEmpty || session.legacyCardioMinutes != nil),
+            guard session.endedAt != nil, (!session.sets.isEmpty || session.legacyCardioMinutes != nil || session.legacySourceJSON != nil),
                   WorkoutArchive(current: session).isValid(), ids.insert(session.id).inserted else { continue }
             history.append(session); count += 1
         }
