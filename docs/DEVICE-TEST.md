@@ -1,11 +1,14 @@
 # First device acceptance checklist
 
-After unsigned CI builds pass, generate the Xcode project and sign both targets on a Mac. Test on an iPhone and paired Apple Watch.
+After unsigned CI builds pass, generate the Xcode project and sign both targets. Run with a synthetic workout before importing real history.
 
-- Start a manual session, save multiple sets with resistance, force quit, reopen and verify all saved sets.
-- Finish, start a new session, reopen and confirm the old session remains in history.
-- Import a synthetic plan, preview it, approve it, record a set, confirm the next prescribed movement and rest interval; reject malformed and unknown-version plans.
-- Export a synthetic archive and inspect its contents locally.
-- Camera: test permission denial, side-on framing, orientation, occlusion, setup and rerack motions, cancellation and stale callbacks. Compare counts to ground truth for three sets each of squats and push-ups. Record only synthetic or explicitly consented diagnostic data outside git.
-- Watch: test manual correction and experimental curl detector; compare against ground truth with both wrists, different orientations and tempos. Watch-to-phone synchronization and HealthKit are not implemented yet.
-- Do not assume reliable rep counts from a successful compile. Mark failures per movement and tracking mode.
+- Permission denial: manual logging remains usable without camera, watch or HealthKit. Check launch and errors on both devices.
+- Workout: begin, record repetitions, kg/lb, left/right/alternating, timed plank, distance; save, force quit and reopen. Confirm set drafts and rest timer, finish, start a new session, reopen history.
+- Coach exchange: import a synthetic rep-based plan, reject invalid versions and unknown movements, preview and approve, log actual reps including above-target values. Export coach results and inspect the JSON.
+- Backup: export outside Git; restore into an empty archive and merge into a nonempty archive twice. Confirm no duplicate IDs. Verify destructive confirmation and that local deletion does not delete Apple Health records or exported files.
+- DCC: run read-only snapshot exporter, review counts and checked sets against DCC, verify original IDs and dose semantics. Keep the original snapshot. No live database changes.
+- Camera: use a side-on portrait setup; compare manual and automatic counts for 3 sets per supported movement. Test partials, re-racking, other people, occlusion, interruption and camera denial. Treat counts as experimental.
+- Watch: enable workout mode; confirm motion continues when wrist lowers. Test curl counts with both wrist orientations, manual correction, phone request/result and duplicate/stale request rejection. End workout mode and confirm it does not create a separate HealthKit workout. Test disconnect and reconnection; a pending request is not durable across phone restart.
+- Hybrid: camera and watch may run together; review counts and experimental event agreement, never add them. Check device clock differences and detection latency before implementing automatic fusion.
+- Apple Health: finish a new workout and explicitly export once; check correct activity type and duration, then reopen Coaich and confirm receipt. Verify repeated save behavior and check Apple Health for duplicates. Do not export already logged workouts.
+- Release gate: measure precision, recall, exact set accuracy and latency per movement and device. Record only consented diagnostic data outside Git. A successful compile is not evidence of accurate rep counting.
