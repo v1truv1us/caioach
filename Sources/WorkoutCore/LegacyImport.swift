@@ -32,7 +32,10 @@ public enum LegacyImport {
         let records: [Session]
         if let array = try? decoder.decode([Session].self, from: data) { records = array }
         else { records = [try decoder.decode(Session.self, from: data)] }
-        return try records.map { old in
+        let raw = try JSONSerialization.jsonObject(with: data)
+        let originals = (raw as? [[String: Any]]) ?? (raw as? [String: Any]).map { [$0] } ?? []
+        guard originals.count == records.count else { throw ImportError.invalidSession }
+        return try records.enumerated().map { index, old in
             guard old.schema == 2 else { throw ImportError.unsupportedSchema }
             guard let start = date(old.startedAt), let end = date(old.endedAt), end >= start,
                   old.cardio.map({ $0.minutes.isFinite && $0.minutes >= 0 }) ?? true else { throw ImportError.invalidSession }
@@ -50,6 +53,7 @@ public enum LegacyImport {
                     guard session.append(set) else { throw ImportError.invalidSet }
                 }
             }
+            session.legacySourceJSON = try JSONSerialization.data(withJSONObject: originals[index], options: [.sortedKeys])
             session.endedAt = end
             return session
         }
