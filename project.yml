@@ -1,0 +1,41 @@
+name: Coaich
+options:
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+packages:
+  WorkoutCore:
+    path: .
+targets:
+  Coaich:
+    type: application
+    platform: iOS
+    sources: [Apps/iOS]
+    dependencies:
+      - package: WorkoutCore
+        product: WorkoutCore
+      - target: CoaichWatch
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.v1truv1us.coaich
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Coaich
+        INFOPLIST_KEY_NSCameraUsageDescription: Camera frames are processed on-device to count exercise repetitions.
+        SWIFT_VERSION: "5.0"
+  CoaichWatch:
+    type: application
+    platform: watchOS
+    sources: [Apps/watchOS]
+    dependencies:
+      - package: WorkoutCore
+        product: WorkoutCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.v1truv1us.coaich.watchkitapp
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Coaich
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: dev.v1truv1us.coaich
+        INFOPLIST_KEY_NSMotionUsageDescription: Motion is used to estimate exercise repetitions.
+        SWIFT_VERSION: "5.0"
