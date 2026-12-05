@@ -15,3 +15,11 @@ After unsigned CI builds pass, generate the Xcode project and sign both targets.
 
 ## First smoke test
 Use `Examples/synthetic-plan.json` (synthetic, not a personal prescription). Import and approve it before beginning the workout. Verify the app advances through three sets, preserves the actual counts and rest duration, and exports the results. Use manual counting or simulate the motions without resistance as needed. Do not treat this as an exercise recommendation.
+
+
+## Workout review and form-coaching handoff
+
+- In an active synthetic plan, open **Review workout**. Confirm completed, current and upcoming sets remain in plan order and that returning to the active screen keeps the draft.
+- Open **Form coaching** or **Coach set**. Preview and copy the prompt; verify only the selected workout or set is included. No media or model call is required to save a synthetic text reply.
+- If testing media on-device, use a non-personal sample MOV or MP4 under 90 seconds. Choose it from Files, deselect some sampled stills, and confirm sharing offers only the chosen stills. You can choose Save to Files for the test without sending anything to a provider. Removing prepared media must not delete the source clip.
+- Paste a synthetic reply back into Coaich. Save, relaunch, and reopen the same workout/set to verify it persists but does not appear under a different set. Verify the standard coach results omit the note and private backup contains it. Real provider upload and feedback quality require a separate opt-in test.

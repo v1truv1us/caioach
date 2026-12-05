@@ -29,6 +29,15 @@ final class WorkoutSmokeTests: XCTestCase {
         reveal(restored, in: app)
         XCTAssertEqual(restored.label, "1 recorded sets")
         XCTAssertTrue(app.staticTexts["2 reps"].exists)
+        let review = app.buttons["reviewWorkout"]
+        XCTAssertTrue(review.waitForExistence(timeout: 10))
+        review.tap()
+        let coach = app.buttons["coachWorkoutFromReview"]
+        XCTAssertTrue(coach.waitForExistence(timeout: 10))
+        capture("03 Workout review", in: app)
+        coach.tap()
+        XCTAssertTrue(app.buttons["copyCoachingPrompt"].waitForExistence(timeout: 10))
+        capture("04 Form coaching", in: app)
         // No Apple Health writes or device permission requests in this test.
     }
     private func capture(_ name: String, in app: XCUIApplication) {

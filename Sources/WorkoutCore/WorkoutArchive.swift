@@ -8,6 +8,7 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
     public private(set) var restUntil: Date?
     public private(set) var explicitlyStarted: Bool? = nil
     public private(set) var healthSavedIDs: [UUID]? = nil
+    public private(set) var coachingReviews: [CoachingReview]? = nil
     public init(current: WorkoutSession = WorkoutSession()) {
         schemaVersion = 1; self.current = current; history = []; plan = nil; restUntil = nil
     }
@@ -49,13 +50,39 @@ public struct WorkoutArchive: Codable, Equatable, Sendable {
         guard allSessions.contains(where: { $0.id == id && $0.endedAt != nil }), !wasSavedToHealth(id) else { return }
         healthSavedIDs = (healthSavedIDs ?? []) + [id]
     }
-    public mutating func deleteArchived(id: UUID) { history.removeAll { $0.id == id } }
+    public mutating func deleteArchived(id: UUID) {
+        guard history.contains(where: { $0.id == id }) else { return }
+        history.removeAll { $0.id == id }
+        coachingReviews?.removeAll { $0.sessionID == id }
+    }
+    public func coachingReview(sessionID: UUID, setID: UUID?) -> CoachingReview? {
+        coachingReviews?.first { $0.sessionID == sessionID && $0.setID == setID }
+    }
+    @discardableResult public mutating func setCoachingReview(sessionID: UUID, setID: UUID?, feedback: String) -> Bool {
+        guard let session = allSessions.first(where: { $0.id == sessionID }),
+              setID.map({ id in session.sets.contains { $0.id == id } }) ?? true
+        else { return false }
+        let clean = feedback.trimmingCharacters(in: .whitespacesAndNewlines)
+        let review = CoachingReview(sessionID: sessionID, setID: setID, feedback: clean)
+        guard clean.isEmpty || review.isValid else { return false }
+        var saved = (coachingReviews ?? []).filter { $0.sessionID != sessionID || $0.setID != setID }
+        if !clean.isEmpty { saved.append(review) }
+        coachingReviews = saved.isEmpty ? nil : saved
+        return true
+    }
     public func isValid() -> Bool {
         guard schemaVersion == 1, Set(allSessions.map(\.id)).count == allSessions.count,
               history.allSatisfy({ $0.endedAt != nil }),
               plan.map({ $0.validate() && current.sets.count <= $0.sets.count &&
                   zip(current.sets, $0.sets).allSatisfy { $0.0.exerciseID == $0.1.exerciseID } }) ?? true
         else { return false }
+        let sessionsByID = Dictionary(uniqueKeysWithValues: allSessions.map { ($0.id, $0) })
+        var observedReviews: [UUID: Set<UUID?>] = [:]
+        for review in coachingReviews ?? [] {
+            guard review.isValid, let session = sessionsByID[review.sessionID],
+                  review.setID.map({ id in session.sets.contains { $0.id == id } }) ?? true,
+                  observedReviews[review.sessionID, default: []].insert(review.setID).inserted else { return false }
+        }
         return allSessions.allSatisfy { session in
             (session.endedAt.map { $0 >= session.startedAt } ?? true) &&
             (session.legacyCardioMinutes.map { $0.isFinite && $0 >= 0 } ?? true) &&

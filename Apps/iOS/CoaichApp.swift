@@ -62,6 +62,7 @@ private struct Draft: Codable, Equatable {
     @State private var exportCoachResults = false
     @State private var camera = false
     @State private var cameraToken = UUID()
+    @State private var coachingTarget: FormCoachingTarget?
 
     private var exercise: Exercise { Catalog.exercises.first { $0.id == exerciseID } ?? Catalog.exercises[0] }
     private var started: Bool { archive.explicitlyStarted == true || !archive.current.sets.isEmpty }
@@ -97,7 +98,13 @@ private struct Draft: Codable, Equatable {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if started || archive.current.endedAt != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        NavigationLink {
+                            workoutReview(for: archive.current, plan: archive.plan)
+                        } label: {
+                            Label("Review workout", systemImage: "list.bullet.rectangle")
+                        }
+                        .accessibilityIdentifier("reviewWorkout")
                         NavigationLink {
                             List { historySection; coachingSection }
                                 .navigationTitle("Training tools")
@@ -144,6 +151,29 @@ private struct Draft: Codable, Equatable {
             if case .failure(let failure) = result { message = failure.localizedDescription }
         }
         .fileImporter(isPresented: $showImport, allowedContentTypes: [.json], onCompletion: readImport)
+        .sheet(item: $coachingTarget) { target in
+            let sessionID = target.session.id
+            let setID = target.set?.id
+            FormCoachingView(target: target, pounds: pounds,
+                             feedback: archive.coachingReview(sessionID: sessionID, setID: setID)?.feedback ?? "") { feedback in
+                var next = archive
+                guard next.setCoachingReview(sessionID: sessionID, setID: setID, feedback: feedback) else { return false }
+                return commit(next)
+            }
+        }
+    }
+
+    private func workoutReview(for session: WorkoutSession, plan: CoachPlan?) -> some View {
+        WorkoutReviewView(session: session, plan: plan, pounds: pounds) { set in
+            openCoaching(for: session, set: set)
+        }
+        .onAppear { stopCamera() }
+    }
+
+    private func openCoaching(for session: WorkoutSession, set: CompletedSet? = nil) {
+        stopCamera()
+        let hint = session.id == archive.current.id && session.endedAt == nil && set == nil ? exercise.name : nil
+        coachingTarget = .init(session: session, set: set, exerciseHint: hint)
     }
 
     private var exportData: Data {
@@ -243,6 +273,12 @@ private struct Draft: Codable, Equatable {
                 TrainingPanel {
                     TrainingEyebrow(title: "WORKOUT COMPLETE")
                     Text("Workout saved").font(.title2.bold())
+                    NavigationLink {
+                        workoutReview(for: archive.current, plan: archive.plan)
+                    } label: {
+                        Label("Review workout", systemImage: "list.bullet.rectangle")
+                    }
+                    formCoachingButton
                     if archive.explicitlyStarted == true { healthControls }
                     Button("New workout") {
                         var next = archive
@@ -323,6 +359,7 @@ private struct Draft: Codable, Equatable {
                     }
                 }
             }
+            formCoachingButton
             Button("Finish workout") {
                 var next = archive
                 if next.finish(), commit(next) { resetDraft() }
@@ -331,6 +368,16 @@ private struct Draft: Codable, Equatable {
             .disabled(archive.current.sets.isEmpty)
             .accessibilityIdentifier("finishWorkout")
         }
+    }
+
+    private var formCoachingButton: some View {
+        Button {
+            openCoaching(for: archive.current)
+        } label: {
+            Label("Form coaching", systemImage: "bubble.left.and.text.bubble.right")
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("showFormCoaching")
     }
 
     @ViewBuilder private var measurementControls: some View {
@@ -432,10 +479,7 @@ private struct Draft: Codable, Equatable {
         Section("Private workout history") {
             ForEach(archive.history.reversed()) { session in
                 NavigationLink {
-                    List {
-                        if let minutes = session.legacyCardioMinutes { Text("\(minutes, specifier: "%.1f") min legacy cardio") }
-                        ForEach(session.sets) { set in SetRow(set: set, pounds: pounds) }
-                    }.navigationTitle("Workout details")
+                    workoutReview(for: session, plan: nil)
                 } label: {
                     VStack(alignment: .leading) {
                         Text(session.startedAt, style: .date)
@@ -466,7 +510,7 @@ private struct Draft: Codable, Equatable {
         Section("Coach exchange") {
             Button("Export private backup") { exportCoachResults = false; showExport = true }.disabled(!ready)
             Button("Export training results for coach") { exportCoachResults = true; showExport = true }.disabled(!ready)
-            Text("Coach export omits original legacy records; backups include them. Share only with someone you trust.").font(.caption)
+            Text("Coach export omits original legacy records and saved form feedback. Private backups include both. Share only with someone you trust.").font(.caption)
             Button("Preview coach plan") { importHistory = false; showImport = true }.disabled(!ready)
             if let plan = importedPlan {
                 Text(plan.name).bold()
