@@ -104,6 +104,7 @@ public struct WorkoutSession: Codable, Identifiable, Equatable, Sendable {
     public var endedAt: Date?
     public var sets: [CompletedSet] = []
     public var legacyCardioMinutes: Double? = nil
+    public var legacySourceJSON: Data? = nil
     public init() {}
     @discardableResult public mutating func append(_ set: CompletedSet) -> Bool {
         guard endedAt == nil, set.isValid,
