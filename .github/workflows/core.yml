@@ -18,3 +18,19 @@ jobs:
       - run: xcodegen generate
       - run: xcodebuild -project Coaich.xcodeproj -scheme Coaich -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - run: xcodebuild -project Coaich.xcodeproj -scheme CoaichWatch -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  smoke:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Run iOS workout smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone") and x["isAvailable"]))')"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl uninstall "$UDID" dev.v1truv1us.coaich || true
+          xcodebuild -project Coaich.xcodeproj -scheme CoaichSmoke -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
