@@ -20,14 +20,31 @@ import UniformTypeIdentifiers
         }
     }
 }
-struct WorkoutView: View {
+private struct Draft: Codable, Equatable {
+    var sessionID: UUID
+    var completedSets: Int
+    var exerciseID: String
+    var reps: Int
+    var resistance: String
+    var measurement: String
+    var side: SetSide
+    var timerStart: Date?
+}
+
+@MainActor struct WorkoutView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("session-v1") private var legacy = Data()
+    @AppStorage("draft-v1") private var draftData = Data()
+    @AppStorage("resistance-pounds") private var pounds = true
     @State private var archive = WorkoutArchive()
     @State private var exerciseID = "squat"
     @State private var reps = 0
     @State private var resistance = ""
-    @State private var error = ""
+    @State private var measurement = ""
+    @State private var side = SetSide.both
+    @State private var timerStart: Date?
+    @State private var message = ""
     @State private var ready = false
     @State private var showExport = false
     @State private var showImport = false
@@ -35,168 +52,266 @@ struct WorkoutView: View {
     @StateObject private var watchLink = WatchLink()
     @StateObject private var healthWriter = HealthWorkoutWriter()
     @State private var pendingHistory: [WorkoutSession]?
+    @State private var pendingBackup: WorkoutArchive?
     @State private var importHistory = false
     @State private var deleteID: UUID?
     @State private var showDelete = false
     @State private var eraseAll = false
+    @State private var showRestore = false
     @State private var camera = false
     @State private var cameraToken = UUID()
+
+    private var exercise: Exercise { Catalog.exercises.first { $0.id == exerciseID } ?? Catalog.exercises[0] }
+    private var started: Bool { archive.explicitlyStarted == true || !archive.current.sets.isEmpty }
+    private var canRecord: Bool {
+        ready && started && archive.current.endedAt == nil && (archive.plan == nil || archive.nextSet != nil)
+    }
+    private var draft: Draft {
+        .init(sessionID: archive.current.id, completedSets: archive.current.sets.count, exerciseID: exerciseID, reps: reps, resistance: resistance, measurement: measurement, side: side, timerStart: timerStart)
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section("Current workout") {
-                    if archive.current.sets.isEmpty && archive.explicitlyStarted != true && archive.current.endedAt == nil {
-                        Button("Begin workout") {
-                            var next = archive
-                            if next.begin(), commit(next) { reps = 0 }
-                        }
-                    }
-                    if let plan = archive.plan {
-                        Text(plan.name).bold()
-                        if let next = archive.nextSet { Text("Target: \(next.reps) reps · \(next.restSeconds)s rest") }
-                        else { Text("All prescribed sets recorded") }
-                    }
-                    Picker("Exercise", selection: $exerciseID) {
-                        ForEach(Catalog.exercises.filter { $0.kind == .repetitions }) { Text($0.name).tag($0.id) }
-                    }.disabled(!ready || camera || archive.current.endedAt != nil || archive.plan != nil)
-                    Text("\(reps) repetitions").font(.largeTitle.monospacedDigit())
-                    Stepper("Correct repetitions", value: $reps, in: 0...1000)
-                    TextField("Resistance (kg, optional)", text: $resistance).keyboardType(.decimalPad)
-                    if ["squat", "pushup"].contains(exerciseID) && archive.current.endedAt == nil && (archive.explicitlyStarted == true || !archive.current.sets.isEmpty) {
-                        Toggle("Experimental camera counting", isOn: $camera)
-                            .onChange(of: camera) { _, on in cameraToken = UUID(); if on { watchLink.clear() } }
-                        if camera {
-                            let token = cameraToken
-                            PoseCamera(exerciseID: exerciseID) {
-                                guard camera, cameraToken == token else { return }
-                                reps = min(1000, reps + 1)
-                            }.id(token).frame(height: 260)
-                        }
-                    }
-                    if archive.current.endedAt == nil && (archive.explicitlyStarted == true || !archive.current.sets.isEmpty) && (archive.plan == nil || archive.nextSet != nil) {
-                        Button("Send set to Apple Watch") { stopCamera(); watchLink.send(exerciseID: exerciseID) }
-                        Text(watchLink.status).font(.caption)
-                        if let result = watchLink.result, watchLink.request?.exerciseID == exerciseID {
-                            Button("Use watch count: \(result.reps)") {
-                                if let count = watchLink.accept() { stopCamera(); reps = count }
-                            }
-                        }
-                    }
-                    Button("Save set") { saveSet() }.disabled(!ready || archive.current.endedAt != nil || (archive.explicitlyStarted != true && archive.current.sets.isEmpty) || (archive.plan != nil && archive.nextSet == nil))
-                    if let until = archive.restUntil {
-                        TimelineView(.periodic(from: .now, by: 1)) { tick in
-                            Text("Rest: \(max(0, Int(ceil(until.timeIntervalSince(tick.date))))) s")
-                        }
-                    }
-                    Button("Finish workout") {
-                        var next = archive
-                        if next.finish(), commit(next) { stopCamera(); watchLink.clear() }
-                    }.disabled(!ready || archive.current.sets.isEmpty || archive.current.endedAt != nil)
-                    Button("New workout") {
-                        var next = archive
-                        if next.startNew(), commit(next) { stopCamera(); watchLink.clear(); reps = 0; resistance = "" }
-                    }.disabled(!ready || archive.current.endedAt == nil)
-                    if archive.current.endedAt != nil && archive.explicitlyStarted == true {
-                        Text("Only save if you did not already record this workout in another app.")
-                            .font(.caption)
-                        Button("Save strength workout to Apple Health") {
-                            let session = archive.current
-                            Task { await healthWriter.save(session) }
-                        }.disabled(healthWriter.busy)
-                        Text(healthWriter.status).font(.caption)
-                    }
-                }.disabled(!ready)
-                Section("Recorded sets") {
-                    ForEach(archive.current.sets) { set in
-                        Text("\(Catalog.exercises.first(where: { $0.id == set.exerciseID })?.name ?? set.exerciseID) · \(set.displayDose)")
-                    }
-                }
-                Section("Private workout history") {
-                    ForEach(archive.history.reversed()) { session in
-                        NavigationLink {
-                            List(session.sets) { set in
-                                VStack(alignment: .leading) {
-                                    Text(set.exerciseID)
-                                    Text("\(set.displayDose) · \(set.resistanceKg.map { String($0) + " kg" } ?? "no resistance logged")").foregroundStyle(.secondary)
-                                }
-                            }.navigationTitle("Workout details")
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Text(session.startedAt, style: .date)
-                                Text("\(session.sets.count) sets").foregroundStyle(.secondary)
-                                if let minutes = session.legacyCardioMinutes { Text("\(minutes, specifier: "%.1f") min legacy cardio") }
-                            }
-                        }
-                        .swipeActions {
-                            Button("Delete", role: .destructive) { deleteID = session.id; showDelete = true }
-                        }
-                    }
-                    Button("Import workout history") { importHistory = true; showImport = true }.disabled(!ready)
-                    if let pending = pendingHistory {
-                        Text("Preview: \(pending.count) completed sessions")
-                        Button("Merge completed sessions") {
-                            var next = archive
-                            let count = next.mergeCompleted(pending)
-                            if commit(next) { pendingHistory = nil; error = "Imported \(count) new sessions; existing IDs unchanged." }
-                        }
-                        Button("Cancel import") { pendingHistory = nil }
-                    }
-                    Button("Erase local workout archive", role: .destructive) { eraseAll = true }.disabled(!ready)
-                }
-                Section("Coach exchange") {
-                    Button("Export workout archive") { showExport = true }.disabled(!ready)
-                    Button("Preview coach plan") { importHistory = false; showImport = true }.disabled(!ready)
-                    if let plan = importedPlan {
-                        Text(plan.name).bold()
-                        ForEach(Array(plan.sets.enumerated()), id: \.offset) { _, set in Text("\(set.exerciseID): \(set.reps) reps") }
-                        Button("Apply plan to empty workout") {
-                            var next = archive
-                            guard next.apply(plan) else { error = "Finish your current workout first."; return }
-                            if commit(next) { stopCamera(); watchLink.clear(); reps = 0; importedPlan = nil; selectNext() }
-                        }.disabled(!archive.current.sets.isEmpty || archive.current.endedAt != nil)
-                    }
-                }
-                if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                workoutSection
+                recordedSection
+                historySection
+                coachingSection
+                if !message.isEmpty { Section { Text(message).font(.callout) } }
             }.navigationTitle("Coaich")
         }
         .task { restore() }
+        .onChange(of: draft) { _, value in
+            guard ready else { return }
+            if canRecord { draftData = (try? JSONEncoder().encode(value)) ?? draftData }
+            else { draftData = Data() }
+        }
         .onChange(of: exerciseID) { _, _ in watchLink.clear() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { stopCamera() }
+        }
         .confirmationDialog("Delete this archived workout?", isPresented: $showDelete, titleVisibility: .visible) {
             Button("Delete workout", role: .destructive) {
                 if let id = deleteID { var next = archive; next.deleteArchived(id: id); _ = commit(next) }
                 deleteID = nil
             }
         }
-        .confirmationDialog("Erase all local workout records? This does not delete Apple Health records or exported files.", isPresented: $eraseAll, titleVisibility: .visible) {
+        .confirmationDialog("Erase all local workout records? Apple Health and exported files are not affected.", isPresented: $eraseAll, titleVisibility: .visible) {
             Button("Erase all local workouts", role: .destructive) {
-                if commit(WorkoutArchive()) { stopCamera(); watchLink.clear(); reps = 0; resistance = ""; legacy = Data(); importedPlan = nil; pendingHistory = nil }
+                if commit(WorkoutArchive()) {
+                    resetDraft(); legacy = Data(); importedPlan = nil; pendingHistory = nil; pendingBackup = nil
+                }
+            }
+        }
+        .confirmationDialog("Restore the entire backup into this empty archive?", isPresented: $showRestore, titleVisibility: .visible) {
+            Button("Restore backup") {
+                if let backup = pendingBackup, archive.isEmptyForRestore, commit(backup) {
+                    resetDraft(); selectNext(); pendingBackup = nil; pendingHistory = nil
+                }
             }
         }
         .fileExporter(isPresented: $showExport, document: JSONDocument(data: (try? JSONEncoder().encode(archive)) ?? Data()), contentType: .json, defaultFilename: "coaich-archive") { result in
-            if case .failure(let failure) = result { error = failure.localizedDescription }
+            if case .failure(let failure) = result { message = failure.localizedDescription }
         }
-        .fileImporter(isPresented: $showImport, allowedContentTypes: [.json]) { result in
-            do {
-                let url = try result.get()
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= 25_000_000 else { error = "Import exceeds 25 MB."; return }
-                let bytes = try Data(contentsOf: url)
-                guard bytes.count <= 25_000_000 else { error = "Import exceeds 25 MB."; return }
-                if importHistory {
-                    if let backup = try? JSONDecoder().decode(WorkoutArchive.self, from: bytes) {
-                        guard backup.isValid() else { error = "Invalid archive."; return }
-                        pendingHistory = backup.allSessions.filter { $0.endedAt != nil }
-                    } else { pendingHistory = try LegacyImport.decode(bytes) }
-                    error = ""; return
+        .fileImporter(isPresented: $showImport, allowedContentTypes: [.json], onCompletion: readImport)
+    }
+
+    private var workoutSection: some View {
+        Section("Current workout") {
+            if !started && archive.current.endedAt == nil {
+                Button("Begin workout") {
+                    var next = archive
+                    if next.begin(), commit(next) { resetDraft(keepResistance: true) }
                 }
-                let plan = try JSONDecoder().decode(CoachPlan.self, from: bytes)
-                guard plan.validate() else { error = "Unsupported or invalid plan."; return }
-                importedPlan = plan; error = ""
-            } catch { self.error = error.localizedDescription }
+            }
+            if let plan = archive.plan {
+                Text(plan.name).font(.headline)
+                if let next = archive.nextSet {
+                    Text("Target: \(next.reps) reps · \(next.restSeconds)s rest")
+                } else { Text("All prescribed sets recorded") }
+            }
+            Picker("Exercise", selection: $exerciseID) {
+                ForEach(Catalog.exercises) { Text($0.name).tag($0.id) }
+            }.disabled(camera || timerStart != nil || archive.current.endedAt != nil || archive.plan != nil)
+            if canRecord {
+                measurementControls
+                if exercise.kind == .repetitions { sensorControls }
+                Button("Save set") { saveSet() }.font(.headline)
+            }
+            if let until = archive.restUntil {
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    Text("Rest: \(max(0, Int(ceil(until.timeIntervalSince(tick.date))))) s").monospacedDigit()
+                }
+            }
+            Button("Finish workout") {
+                var next = archive
+                if next.finish(), commit(next) { resetDraft() }
+            }.disabled(archive.current.sets.isEmpty || archive.current.endedAt != nil)
+            Button("New workout") {
+                var next = archive
+                if next.startNew(), commit(next) { resetDraft() }
+            }.disabled(archive.current.endedAt == nil || healthWriter.busy)
+            if archive.current.endedAt != nil && archive.explicitlyStarted == true {
+                healthControls
+            }
+        }.disabled(!ready)
+    }
+
+    @ViewBuilder private var measurementControls: some View {
+        switch exercise.kind {
+        case .repetitions:
+            Text("\(reps) repetitions").font(.largeTitle.monospacedDigit())
+            Stepper("Correct repetitions", value: $reps, in: 0...1000)
+            Picker("Counting side", selection: $side) {
+                ForEach(SetSide.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            Toggle("Use pounds", isOn: $pounds).onChange(of: pounds) { _, newValue in
+                if let value = Double(resistance), value.isFinite {
+                    resistance = String(format: "%.3f", newValue ? value / 0.45359237 : value * 0.45359237)
+                }
+            }
+            TextField(pounds ? "Resistance (lb, optional)" : "Resistance (kg, optional)", text: $resistance).keyboardType(.decimalPad)
+        case .timed:
+            TextField("Seconds", text: $measurement).keyboardType(.decimalPad)
+            if let start = timerStart {
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    Text("\(max(0, Int(tick.date.timeIntervalSince(start)))) seconds").monospacedDigit()
+                }
+                Button("Stop timer") { stopTimer() }
+            } else { Button("Start timer") { timerStart = Date(); measurement = "" } }
+        case .distance:
+            TextField("Distance (meters)", text: $measurement).keyboardType(.decimalPad)
         }
     }
+
+    @ViewBuilder private var sensorControls: some View {
+        if PoseProfile.forExercise(exerciseID) != nil {
+            Toggle("Experimental camera counting", isOn: $camera)
+                .onChange(of: camera) { _, _ in cameraToken = UUID() }
+            if camera {
+                let token = cameraToken
+                PoseCamera(exerciseID: exerciseID) {
+                    guard camera, cameraToken == token else { return }
+                    reps = min(1000, reps + 1)
+                }.id(token).frame(height: 260)
+            }
+        }
+        Button("Send set to Apple Watch") { watchLink.send(exerciseID: exerciseID) }
+        Text(watchLink.status).font(.caption)
+        if let result = watchLink.result, watchLink.request?.exerciseID == exerciseID {
+            Text("Phone: \(reps) · Watch: \(result.reps). Compare, never add.").font(.caption)
+            Button("Use watch count: \(result.reps)") {
+                if let count = watchLink.accept() { stopCamera(); reps = count }
+            }
+            Button("Keep phone count") { watchLink.clear() }
+        }
+    }
+
+    @ViewBuilder private var healthControls: some View {
+        if archive.wasSavedToHealth(archive.current.id) {
+            Label("Saved to Apple Health", systemImage: "checkmark.circle")
+        } else {
+            Text("Do not export if you already recorded this workout using another app.").font(.caption)
+            Button("Save workout to Apple Health") {
+                let session = archive.current
+                Task {
+                    if await healthWriter.save(session) {
+                        var next = archive
+                        next.markSavedToHealth(session.id)
+                        if !commit(next) { message = "Apple Health saved the workout, but the local receipt failed. Check Health before retrying." }
+                    }
+                }
+            }.disabled(healthWriter.busy)
+            Text(healthWriter.status).font(.caption)
+        }
+    }
+
+    private var recordedSection: some View {
+        Section("Recorded sets") {
+            ForEach(archive.current.sets) { set in SetRow(set: set, pounds: pounds) }
+        }
+    }
+
+    private var historySection: some View {
+        Section("Private workout history") {
+            ForEach(archive.history.reversed()) { session in
+                NavigationLink {
+                    List {
+                        if let minutes = session.legacyCardioMinutes { Text("\(minutes, specifier: "%.1f") min legacy cardio") }
+                        ForEach(session.sets) { set in SetRow(set: set, pounds: pounds) }
+                    }.navigationTitle("Workout details")
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(session.startedAt, style: .date)
+                        Text("\(session.sets.count) sets").foregroundStyle(.secondary)
+                    }
+                }.swipeActions {
+                    Button("Delete", role: .destructive) { deleteID = session.id; showDelete = true }
+                }
+            }
+            Button("Import workout history or backup") { importHistory = true; showImport = true }.disabled(!ready || healthWriter.busy)
+            if let pending = pendingHistory {
+                Text("Preview: \(pending.count) completed sessions")
+                Button("Merge completed sessions") {
+                    var next = archive
+                    let count = next.mergeCompleted(pending)
+                    if commit(next) { pendingHistory = nil; pendingBackup = nil; message = "Imported \(count) new sessions; existing IDs unchanged." }
+                }
+                if pendingBackup != nil && archive.isEmptyForRestore {
+                    Button("Restore full backup instead") { showRestore = true }
+                }
+                Button("Cancel import") { pendingHistory = nil; pendingBackup = nil }
+            }
+            Button("Erase local workout archive", role: .destructive) { eraseAll = true }.disabled(!ready || healthWriter.busy)
+        }
+    }
+
+    private var coachingSection: some View {
+        Section("Coach exchange") {
+            Button("Export private workout archive") { showExport = true }.disabled(!ready)
+            Text("Exports contain training history. Share only with a coach you trust.").font(.caption)
+            Button("Preview coach plan") { importHistory = false; showImport = true }.disabled(!ready)
+            if let plan = importedPlan {
+                Text(plan.name).bold()
+                ForEach(Array(plan.sets.enumerated()), id: \.offset) { _, set in
+                    Text("\(set.exerciseID): \(set.reps) reps")
+                }
+                Button("Apply plan to empty workout") {
+                    var next = archive
+                    guard next.apply(plan) else { message = "Finish your current workout first."; return }
+                    if commit(next) { resetDraft(); importedPlan = nil; selectNext() }
+                }.disabled(!archive.current.sets.isEmpty || archive.current.endedAt != nil || started)
+            }
+        }
+    }
+
+    private func readImport(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            guard size <= 25_000_000 else { message = "Import exceeds 25 MB."; return }
+            let bytes = try Data(contentsOf: url)
+            guard bytes.count <= 25_000_000 else { message = "Import exceeds 25 MB."; return }
+            if importHistory {
+                if let backup = try? JSONDecoder().decode(WorkoutArchive.self, from: bytes) {
+                    guard backup.isValid() else { message = "Invalid archive."; return }
+                    pendingBackup = backup; pendingHistory = backup.allSessions.filter { $0.endedAt != nil }
+                } else {
+                    pendingBackup = nil; pendingHistory = try LegacyImport.decode(bytes)
+                    message = "Legacy import includes checked sets and cardio minutes. Keep the original DCC backup for other fields."
+                    return
+                }
+            } else {
+                let plan = try JSONDecoder().decode(CoachPlan.self, from: bytes)
+                guard plan.validate() else { message = "Unsupported or invalid plan."; return }
+                importedPlan = plan
+            }
+            message = ""
+        } catch { message = error.localizedDescription }
+    }
+
     private func restore() {
         guard !ready else { return }
         do {
@@ -207,21 +322,73 @@ struct WorkoutView: View {
                 try PrivateWorkoutStore.save(migrated, context: context)
                 archive = migrated; legacy = Data()
             } else { try PrivateWorkoutStore.save(archive, context: context) }
-            selectNext(); ready = true
-        } catch { self.error = "Could not restore private workouts: " + error.localizedDescription }
+            selectNext()
+            if let saved = try? JSONDecoder().decode(Draft.self, from: draftData),
+               saved.sessionID == archive.current.id, saved.completedSets == archive.current.sets.count,
+               archive.current.endedAt == nil, (0...1000).contains(saved.reps),
+               Catalog.exercises.contains(where: { $0.id == saved.exerciseID }),
+               archive.nextSet.map({ $0.exerciseID == saved.exerciseID }) ?? true {
+                exerciseID = saved.exerciseID; reps = saved.reps; resistance = saved.resistance
+                measurement = saved.measurement; side = saved.side; timerStart = saved.timerStart
+            }
+            ready = true
+        } catch { message = "Could not restore private workouts: " + error.localizedDescription }
     }
-    private func commit(_ candidate: WorkoutArchive) -> Bool {
-        do { try PrivateWorkoutStore.save(candidate, context: context); archive = candidate; error = ""; return true }
-        catch { self.error = "Workout not saved: " + error.localizedDescription; return false }
+    @discardableResult private func commit(_ candidate: WorkoutArchive) -> Bool {
+        do { try PrivateWorkoutStore.save(candidate, context: context); archive = candidate; message = ""; return true }
+        catch { message = "Workout not saved: " + error.localizedDescription; return false }
     }
     private func selectNext() { if let next = archive.nextSet { exerciseID = next.exerciseID } }
     private func stopCamera() { camera = false; cameraToken = UUID() }
+    private func stopTimer() {
+        if let start = timerStart { measurement = String(max(1, Int(Date().timeIntervalSince(start)))) }
+        timerStart = nil
+    }
+    private func resetDraft(keepResistance: Bool = false) {
+        stopCamera(); watchLink.clear(); reps = 0; measurement = ""; side = .both; timerStart = nil
+        if !keepResistance { resistance = "" }
+        draftData = Data()
+    }
     private func saveSet() {
-        let kg = resistance.isEmpty ? nil : Double(resistance)
-        guard resistance.isEmpty || kg != nil else { error = "Enter a valid resistance."; return }
+        guard canRecord else { return }
+        let kind = exercise.kind
+        let input = resistance.isEmpty ? nil : Double(resistance)
+        guard kind != .repetitions || resistance.isEmpty || input != nil else { message = "Enter a valid resistance."; return }
+        let kg = kind == .repetitions ? input.map { pounds ? $0 * 0.45359237 : $0 } : nil
+        var set = CompletedSet(exerciseID: exerciseID, reps: kind == .repetitions ? reps : 0, resistanceKg: kg)
+        switch kind {
+        case .repetitions: set.side = side
+        case .timed:
+            if timerStart != nil { stopTimer() }
+            guard let seconds = Double(measurement), seconds > 0 else { message = "Enter a positive duration."; return }
+            set.durationSeconds = seconds
+        case .distance:
+            guard let meters = Double(measurement), meters > 0 else { message = "Enter a positive distance."; return }
+            set.distanceMeters = meters
+        }
         var next = archive
-        guard next.record(.init(exerciseID: exerciseID, reps: reps, resistanceKg: kg)) else { error = "Invalid set or plan mismatch."; return }
-        if commit(next) { stopCamera(); watchLink.clear(); reps = 0; selectNext() }
+        guard next.record(set) else { message = "Invalid set or plan mismatch."; return }
+        if commit(next) {
+            let previous = exerciseID
+            selectNext(); resetDraft(keepResistance: previous == exerciseID)
+        }
+    }
+}
+
+private struct SetRow: View {
+    let set: CompletedSet
+    let pounds: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(Catalog.exercises.first { $0.id == set.exerciseID }?.name ?? set.exerciseID)
+            HStack {
+                Text(set.displayDose)
+                if let side = set.side, side != .both { Text(side.rawValue) }
+                if let kg = set.resistanceKg {
+                    Text(pounds ? String(format: "%.1f lb", kg / 0.45359237) : String(format: "%.1f kg", kg))
+                }
+            }.font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 struct JSONDocument: FileDocument {
