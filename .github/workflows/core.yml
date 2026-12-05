@@ -33,4 +33,12 @@ jobs:
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl uninstall "$UDID" dev.v1truv1us.coaich || true
-          xcodebuild -project Coaich.xcodeproj -scheme CoaichSmoke -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
+          xcodebuild -project Coaich.xcodeproj -scheme CoaichSmoke -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO -resultBundlePath CoaichSmoke.xcresult CODE_SIGNING_ALLOWED=NO test
+      - name: Save synthetic UI smoke results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coaich-ui-smoke
+          path: CoaichSmoke.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

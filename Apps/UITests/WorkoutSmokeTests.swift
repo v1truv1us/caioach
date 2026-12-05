@@ -7,11 +7,15 @@ final class WorkoutSmokeTests: XCTestCase {
         app.launch()
         let begin = app.buttons["beginWorkout"]
         XCTAssertTrue(begin.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["trainingDashboard"].exists)
+        capture("01 Training dashboard", in: app)
         begin.tap()
+        XCTAssertTrue(app.staticTexts["activeExercise"].waitForExistence(timeout: 10))
         let add = app.buttons["addRep"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
         add.tap()
+        capture("02 Active set", in: app)
         let save = app.buttons["saveSet"]
         reveal(save, in: app)
         save.tap()
@@ -26,6 +30,12 @@ final class WorkoutSmokeTests: XCTestCase {
         XCTAssertEqual(restored.label, "1 recorded sets")
         XCTAssertTrue(app.staticTexts["2 reps"].exists)
         // No Apple Health writes or device permission requests in this test.
+    }
+    private func capture(_ name: String, in app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<12 {

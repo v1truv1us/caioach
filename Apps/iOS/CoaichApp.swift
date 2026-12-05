@@ -74,14 +74,42 @@ private struct Draft: Codable, Equatable {
 
     var body: some View {
         NavigationStack {
-            List {
-                workoutSection
-                recordedSection
-                historySection
-                coachingSection
-                if !message.isEmpty { Section { Text(message).font(.callout) } }
-            }.navigationTitle("Coaich")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if !started && archive.current.endedAt == nil {
+                        dashboard
+                    } else {
+                        workoutSection
+                        recordedSection
+                    }
+                    if !message.isEmpty {
+                        TrainingPanel { Text(message).font(.callout) }
+                    }
+                }
+                .frame(maxWidth: 580)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(TrainingStyle.canvas.ignoresSafeArea())
+            .navigationTitle("Coaich")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if started || archive.current.endedAt != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink {
+                            List { historySection; coachingSection }
+                                .navigationTitle("Training tools")
+                        } label: {
+                            Label("Training tools", systemImage: "ellipsis.circle")
+                        }
+                    }
+                }
+            }
         }
+        .preferredColorScheme(.dark)
+        .tint(TrainingStyle.mint)
         .task { restore() }
         .onChange(of: draft) { _, value in
             guard ready else { return }
@@ -124,58 +152,201 @@ private struct Draft: Codable, Equatable {
         return (try? encoder.encode(archive)) ?? Data()
     }
 
-    private var workoutSection: some View {
-        Section("Current workout") {
-            if !started && archive.current.endedAt == nil {
-                Button("Begin workout") {
+    private var completedThisWeek: [WorkoutSession] {
+        let today = Date()
+        return archive.allSessions.filter { session in
+            guard let end = session.endedAt else { return false }
+            return end <= today && Calendar.current.isDate(end, equalTo: today, toGranularity: .weekOfYear)
+        }
+    }
+
+    private var minutesThisWeek: String {
+        let minutes = completedThisWeek.reduce(0.0) { total, session in
+            guard let end = session.endedAt else { return total }
+            return total + max(0, end.timeIntervalSince(session.startedAt)) / 60
+        }
+        return minutes.formatted(.number.precision(.fractionLength(0))) + " min"
+    }
+
+    private var dashboard: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Ready to train?")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("trainingDashboard")
+
+            TrainingPanel {
+                TrainingEyebrow(title: "TODAY’S WORKOUT")
+                Text(archive.plan?.name ?? "Quick workout")
+                    .font(.title2.bold())
+                if let plan = archive.plan {
+                    let exercises = Set(plan.sets.map(\.exerciseID)).count
+                    Text("\(exercises) exercises · \(plan.sets.count) sets")
+                        .foregroundStyle(TrainingStyle.muted)
+                } else {
+                    Text("Choose a movement and log at your own pace.")
+                        .foregroundStyle(TrainingStyle.muted)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        TrainingStatus(title: "Camera", icon: "camera")
+                        TrainingStatus(title: "Watch", icon: "applewatch")
+                    }
+                    VStack(alignment: .leading) {
+                        TrainingStatus(title: "Camera", icon: "camera")
+                        TrainingStatus(title: "Watch", icon: "applewatch")
+                    }
+                }
+                Button {
                     var next = archive
                     if next.begin(), commit(next) { resetDraft(keepResistance: true) }
-                }.accessibilityIdentifier("beginWorkout")
+                } label: {
+                    Label("Start workout", systemImage: "play.fill")
+                }
+                .buttonStyle(TrainingPrimaryStyle())
+                .disabled(!ready)
+                .accessibilityIdentifier("beginWorkout")
             }
-            if let plan = archive.plan {
-                Text(plan.name).font(.headline)
-                if let next = archive.nextSet {
-                    Text("Target: \(next.reps) reps · \(next.restSeconds)s rest")
-                } else { Text("All prescribed sets recorded") }
+
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    TrainingMetric(value: completedThisWeek.count.formatted(), label: "Workouts this week")
+                    TrainingMetric(value: minutesThisWeek, label: "Training time")
+                }
+                VStack(spacing: 12) {
+                    TrainingMetric(value: completedThisWeek.count.formatted(), label: "Workouts this week")
+                    TrainingMetric(value: minutesThisWeek, label: "Training time")
+                }
             }
-            Picker("Exercise", selection: $exerciseID) {
-                ForEach(Catalog.exercises) { Text($0.name).tag($0.id) }
-            }.disabled(camera || timerStart != nil || archive.current.endedAt != nil || archive.plan != nil)
-            if canRecord {
-                measurementControls
-                if exercise.kind == .repetitions { sensorControls }
-                Button("Save set") { saveSet() }.font(.headline).accessibilityIdentifier("saveSet")
+
+            TrainingPanel {
+                Text("Training tools").font(.headline).accessibilityAddTraits(.isHeader)
+                NavigationLink {
+                    List { historySection }
+                        .navigationTitle("Workout history")
+                } label: {
+                    Label("Workout history", systemImage: "clock.arrow.circlepath")
+                }
+                NavigationLink {
+                    List { coachingSection }
+                        .navigationTitle("Coach and backup")
+                } label: {
+                    Label("Coach plans and backup", systemImage: "tray.full")
+                }
+            }
+        }
+    }
+
+    private var workoutSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if archive.current.endedAt != nil {
+                TrainingPanel {
+                    TrainingEyebrow(title: "WORKOUT COMPLETE")
+                    Text("Workout saved").font(.title2.bold())
+                    if archive.explicitlyStarted == true { healthControls }
+                    Button("New workout") {
+                        var next = archive
+                        if next.startNew(), commit(next) { resetDraft() }
+                    }
+                    .buttonStyle(TrainingPrimaryStyle())
+                    .disabled(healthWriter.busy)
+                }
+            } else {
+                activeSet
+            }
+        }
+        .disabled(!ready)
+    }
+
+    private var activeSet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            TrainingPanel {
+                TrainingEyebrow(title: archive.plan?.name.uppercased() ?? "ACTIVE WORKOUT")
+                Text(exercise.name)
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("activeExercise")
+                if let plan = archive.plan, archive.nextSet != nil {
+                    Text("Workout set \(archive.current.sets.count + 1) of \(plan.sets.count)")
+                        .foregroundStyle(TrainingStyle.muted)
+                } else if archive.plan != nil {
+                    Text("All prescribed sets recorded").foregroundStyle(TrainingStyle.muted)
+                } else {
+                    Text("Set \(archive.current.sets.count + 1)")
+                        .foregroundStyle(TrainingStyle.muted)
+                }
+                if canRecord {
+                    TrainingStatus(
+                        title: camera ? "Camera counting on" : "Manual logging",
+                        icon: camera ? "camera.fill" : "hand.tap",
+                        active: camera
+                    )
+                }
+                if canRecord && exercise.kind == .repetitions {
+                    TrainingRepCount(reps: reps, target: archive.nextSet?.reps)
+                    cameraControls
+                }
+                if archive.plan == nil {
+                    Picker("Exercise", selection: $exerciseID) {
+                        ForEach(Catalog.exercises) { Text($0.name).tag($0.id) }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(camera || timerStart != nil)
+                }
             }
             if let until = archive.restUntil {
                 TimelineView(.periodic(from: .now, by: 1)) { tick in
-                    Text("Rest: \(max(0, Int(ceil(until.timeIntervalSince(tick.date))))) s").monospacedDigit()
+                    let left = max(0, Int(ceil(until.timeIntervalSince(tick.date))))
+                    if left > 0 {
+                        TrainingPanel {
+                            Label("Rest · \(left) s", systemImage: "timer")
+                                .font(.headline.monospacedDigit())
+                        }
+                    }
+                }
+            }
+            if canRecord {
+                TrainingPanel {
+                    measurementControls
+                    Button {
+                        saveSet()
+                    } label: {
+                        Label("Complete set", systemImage: "checkmark")
+                    }
+                    .buttonStyle(TrainingPrimaryStyle())
+                    .accessibilityIdentifier("saveSet")
+                }
+                if exercise.kind == .repetitions {
+                    TrainingPanel {
+                        Text("Apple Watch").font(.headline)
+                        watchControls
+                    }
                 }
             }
             Button("Finish workout") {
                 var next = archive
                 if next.finish(), commit(next) { resetDraft() }
-            }.disabled(archive.current.sets.isEmpty || archive.current.endedAt != nil).accessibilityIdentifier("finishWorkout")
-            Button("New workout") {
-                var next = archive
-                if next.startNew(), commit(next) { resetDraft() }
-            }.disabled(archive.current.endedAt == nil || healthWriter.busy)
-            if archive.current.endedAt != nil && archive.explicitlyStarted == true {
-                healthControls
             }
-        }.disabled(!ready)
+            .buttonStyle(.bordered)
+            .disabled(archive.current.sets.isEmpty)
+            .accessibilityIdentifier("finishWorkout")
+        }
     }
 
     @ViewBuilder private var measurementControls: some View {
         switch exercise.kind {
         case .repetitions:
-            Text("\(reps) repetitions").font(.largeTitle.monospacedDigit())
-            HStack {
-                Button { reps = max(0, reps - 1) } label: { Label("Remove rep", systemImage: "minus.circle") }
-                    .accessibilityIdentifier("removeRep")
-                Spacer()
-                Button { reps = min(1000, reps + 1) } label: { Label("Add rep", systemImage: "plus.circle") }
-                    .accessibilityIdentifier("addRep")
-            }.buttonStyle(.borderless)
+            HStack(spacing: 12) {
+                Button { reps = max(0, reps - 1) } label: {
+                    Label("Remove rep", systemImage: "minus").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityIdentifier("removeRep")
+                Button { reps = min(1000, reps + 1) } label: {
+                    Label("Add rep", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityIdentifier("addRep")
+            }
+            .buttonStyle(.bordered)
             Picker("Counting side", selection: $side) {
                 ForEach(SetSide.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
@@ -198,7 +369,7 @@ private struct Draft: Codable, Equatable {
         }
     }
 
-    @ViewBuilder private var sensorControls: some View {
+    @ViewBuilder private var cameraControls: some View {
         if PoseProfile.forExercise(exerciseID) != nil {
             Toggle("Experimental camera counting", isOn: $camera)
                 .onChange(of: camera) { _, _ in cameraToken = UUID() }
@@ -210,6 +381,9 @@ private struct Draft: Codable, Equatable {
                 }.id(token).frame(height: 260)
             }
         }
+    }
+
+    @ViewBuilder private var watchControls: some View {
         Button("Send set to Apple Watch") { watchLink.send(exerciseID: exerciseID) }
         Text(watchLink.status).font(.caption)
         if let result = watchLink.result, watchLink.request?.exerciseID == exerciseID {
@@ -245,8 +419,11 @@ private struct Draft: Codable, Equatable {
     }
 
     private var recordedSection: some View {
-        Section("Recorded sets") {
-            Text("\(archive.current.sets.count) recorded sets").accessibilityIdentifier("recordedSetCount")
+        TrainingPanel {
+            Text("Recorded sets").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("\(archive.current.sets.count) recorded sets")
+                .foregroundStyle(TrainingStyle.muted)
+                .accessibilityIdentifier("recordedSetCount")
             ForEach(archive.current.sets) { set in SetRow(set: set, pounds: pounds) }
         }
     }

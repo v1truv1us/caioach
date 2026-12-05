@@ -11,15 +11,49 @@ struct WatchWorkoutView: View {
     @StateObject private var runtime = WatchWorkoutRuntime()
     @StateObject private var link = WatchLink()
     @State private var activeRequest: WatchSetRequest?
+    private let mint = Color(red: 0.44, green: 0.86, blue: 0.71)
+    private var movementName: String {
+        guard let request = link.request else { return "Curl experiment" }
+        return Catalog.exercises.first { $0.id == request.exerciseID }?.name ?? "Phone set"
+    }
+
     var body: some View {
         ScrollView {
-            VStack {
-                Text("Coaich").font(.headline)
+            VStack(spacing: 9) {
+                Text(movementName)
+                    .font(.caption.bold())
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                ZStack {
+                    Circle()
+                        .strokeBorder(mint.opacity(tracker.running ? 0.9 : 0.35), lineWidth: 4)
+                        .accessibilityHidden(true)
+                    VStack(spacing: 0) {
+                        Text(tracker.reps.formatted())
+                            .font(.system(.largeTitle, design: .rounded).bold().monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.45)
+                        Text("REPS").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 13)
+                }
+                .frame(width: 106, height: 106)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Repetitions")
+                .accessibilityValue(tracker.reps.formatted())
+                HStack {
+                    Button { tracker.reps = max(0, tracker.reps - 1) } label: {
+                        Image(systemName: "minus").accessibilityLabel("Remove rep")
+                    }
+                    Button { tracker.reps = min(1000, tracker.reps + 1) } label: {
+                        Image(systemName: "plus").accessibilityLabel("Add rep")
+                    }
+                }
+                Text(tracker.status).font(.caption2).multilineTextAlignment(.center)
                 Button(runtime.active ? "End workout mode" : "Enable workout mode") {
                     if runtime.active { tracker.stop(); runtime.end() } else { runtime.start() }
                 }.disabled(runtime.busy)
                 Text(runtime.status).font(.caption2)
-                Text(link.request?.exerciseID ?? "Curl experiment").font(.caption)
                 Text(link.status).font(.caption2)
                 if let request = link.request {
                     Button("Prepare phone set") {
@@ -31,11 +65,6 @@ struct WatchWorkoutView: View {
                         }
                     }
                 }
-                Text("\(tracker.reps)").font(.system(size: 48, weight: .bold, design: .rounded))
-                HStack {
-                    Button("-") { tracker.reps = max(0, tracker.reps - 1) }
-                    Button("+") { tracker.reps = min(1000, tracker.reps + 1) }
-                }
                 if tracker.running && !tracker.calibrated {
                     Button("Capture extended position") { tracker.captureStart() }
                     Button("Capture flexed position") { tracker.captureEnd() }.disabled(!tracker.hasStart)
@@ -44,10 +73,11 @@ struct WatchWorkoutView: View {
                     if tracker.running { tracker.stop() } else { tracker.start() }
                 }
                 .disabled(link.request.map { activeRequest != $0 || $0.exerciseID != "curl" } ?? false)
-                Text(tracker.status).font(.caption2)
                 Button("Reset") { tracker.reset() }
-            }
-        }.onDisappear { if !runtime.active { tracker.stop() } }
+            }.padding(.horizontal, 6)
+        }
+        .tint(mint)
+        .onDisappear { if !runtime.active { tracker.stop() } }
         .onChange(of: runtime.active) { _, active in if !active { tracker.stop() } }
         .onChange(of: link.request) { _, _ in tracker.reset(); activeRequest = nil }
     }
